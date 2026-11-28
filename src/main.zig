@@ -2,7 +2,9 @@ const std = @import("std");
 const builtin = @import("builtin");
 const globlike = @import("globlike");
 const brace = @import("brace.zig");
+const cmd = @import("command.zig");
 const ignore = @import("ignore.zig");
+const traversal = @import("traversal.zig");
 const build_identity = @import("build_identity");
 
 const version = "0.3.0";
@@ -117,15 +119,37 @@ pub fn main(init: std.process.Init) !u8 {
 	}
 
 	var expanded_args: std.ArrayListUnmanaged([]const u8) = .empty;
-	for (parsed.items) |arg| {
+	var first_was_brace_expanded = false;
+	for (parsed.items, 0..) |arg, idx| {
 		const expansion = try brace.expand(init.arena.allocator(), arg);
+		if (idx == 0 and (expansion.items.len != 1 or !std.mem.eql(u8, expansion.items[0], arg))) {
+			first_was_brace_expanded = true;
+		}
 		try expanded_args.appendSlice(init.arena.allocator(), expansion.items);
 	}
 
 	var command_name: ?[]const u8 = null;
-	if (expanded_args.items.len > 0 and !hasDataExtension(expanded_args.items[0]) and isExecutable(init, expanded_args.items[0])) {
-		command_name = expanded_args.items[0];
-		_ = expanded_args.orderedRemove(0);
+	if (expanded_args.items.len > 0) {
+		const first = expanded_args.items[0];
+		switch (cmd.classifyFirst(init, first, isPattern(first), first_was_brace_expanded, parsed.items.len, options.dry_run or options.batch)) {
+			.command => |name| {
+				command_name = name;
+				_ = expanded_args.orderedRemove(0);
+			},
+			.direct => {},
+			.shell_builtin => |name| {
+				try stderr(init, "Error: command not found: ");
+				try stderr(init, name);
+				try stderr(init, " (shell builtins cannot be run by glob; use an executable command instead)\n");
+				return 127;
+			},
+			.not_found => |name| {
+				try stderr(init, "Error: command not found: ");
+				try stderr(init, name);
+				try stderr(init, " (not an executable on PATH, existing path, or glob pattern)\n");
+				return 127;
+			},
+		}
 	}
 	if (command_name != null and options.format == .double_quote) {
 		try stderr(init, "Error: --double-quote cannot be used with command execution\n");
@@ -187,10 +211,10 @@ pub fn main(init: std.process.Init) !u8 {
 	if (command_name) |command| {
 		if (options.dry_run) {
 			try stderr(init, "\x1b[33m");
-			try writeShellEscaped(init, std.Io.File.stderr(), command);
+			try cmd.writeShellEscaped(init, std.Io.File.stderr(), command);
 			for (processed.items) |arg| {
 				try stderr(init, " ");
-				try writeShellEscaped(init, std.Io.File.stderr(), arg);
+				try cmd.writeShellEscaped(init, std.Io.File.stderr(), arg);
 			}
 			try stderr(init, "\x1b[0m\n");
 			if (!options.mute) try skipped.report(init);
@@ -201,8 +225,8 @@ pub fn main(init: std.process.Init) !u8 {
 			if (!options.mute) try skipped.report(init);
 			return code;
 		}
-		if (argBudget(init)) |budget| {
-			const bytes = argumentBytes(command, processed.items);
+		if (cmd.argBudget(init)) |budget| {
+			const bytes = cmd.argumentBytes(command, processed.items);
 			if (bytes > budget.safe) {
 				var buffer: [256]u8 = undefined;
 				const message = try std.fmt.bufPrint(&buffer, "Error: expanded arguments exceed safe ARG_MAX budget ({d} bytes > {d}; system ARG_MAX {d}). Re-run with --batch.\n", .{ bytes, budget.safe, budget.maximum });
@@ -268,30 +292,6 @@ fn isPattern(value: []const u8) bool {
 	return false;
 }
 
-fn hasDataExtension(value: []const u8) bool {
-	const extensions = [_][]const u8{ ".jpg", ".jpeg", ".png", ".gif", ".pdf", ".mp4", ".avi", ".mp3", ".wav", ".doc", ".docx", ".txt", ".log", ".csv" };
-	for (extensions) |extension| if (std.mem.endsWith(u8, value, extension)) return true;
-	return false;
-}
-
-fn isExecutable(init: std.process.Init, candidate: []const u8) bool {
-	if (std.mem.indexOfScalar(u8, candidate, '/') != null) return executableFile(init, candidate);
-	const path = init.environ_map.get("PATH") orelse return false;
-	var parts = std.mem.splitScalar(u8, path, ':');
-	while (parts.next()) |part| {
-		const directory = if (part.len == 0) "." else part;
-		const joined = std.fs.path.join(init.arena.allocator(), &.{ directory, candidate }) catch return false;
-		if (executableFile(init, joined)) return true;
-	}
-	return false;
-}
-
-fn executableFile(init: std.process.Init, path: []const u8) bool {
-	std.Io.Dir.cwd().access(init.io, path, .{ .execute = true }) catch return false;
-	const stat = std.Io.Dir.cwd().statFile(init.io, path, .{}) catch return false;
-	return stat.kind != .directory;
-}
-
 const Expansion = struct {
 	matches: std.ArrayListUnmanaged([]const u8) = .empty,
 };
@@ -329,7 +329,7 @@ fn expandPattern(init: std.process.Init, source: []const u8, options: Options, f
 	};
 	defer pattern.deinit();
 
-	const plan = traversalPlan(source, options.ignore_case);
+	const plan = traversal.plan(source, options.ignore_case);
 	var directory = (if (std.fs.path.isAbsolute(plan.root))
 		std.Io.Dir.openDirAbsolute(init.io, plan.root, .{ .iterate = true })
 	else
@@ -366,8 +366,8 @@ fn expandPattern(init: std.process.Init, source: []const u8, options: Options, f
 		try candidate_buffer.appendSlice(init.gpa, entry.path);
 		const candidate = candidate_buffer.items;
 		var can_descend = entry.kind == .directory and (plan.max_depth == null or entry.depth() < plan.max_depth.?);
-		const hidden = !options.include_dotfiles and !dotPathAllowed(source, candidate);
-		const hidden_descent = can_descend and !options.include_dotfiles and !dotPathAllowedInner(source, candidate, true);
+		const hidden = !options.include_dotfiles and !traversal.dotPathAllowed(source, candidate);
+		const hidden_descent = can_descend and !options.include_dotfiles and !traversal.dotPathAllowedInner(source, candidate, true);
 		const absolute = try std.fs.path.join(init.gpa, &.{ root_absolute, entry.path });
 		defer init.gpa.free(absolute);
 		const gitignored = !hidden and !options.include_gitignored and try filter.isIgnored(init, absolute, entry.kind == .directory);
@@ -411,7 +411,7 @@ fn writeResults(init: std.process.Init, items: []const []const u8, format: Outpu
 			try out.writeStreamingAll(init.io, "\x00");
 		},
 		.space => {
-			try writeShellEscaped(init, out, item);
+			try cmd.writeShellEscaped(init, out, item);
 			try out.writeStreamingAll(init.io, " ");
 		},
 		.double_quote => {
@@ -425,18 +425,6 @@ fn writeResults(init: std.process.Init, items: []const []const u8, format: Outpu
 	if (format == .space) try out.writeStreamingAll(init.io, "\n");
 }
 
-fn writeShellEscaped(init: std.process.Init, file: std.Io.File, value: []const u8) !void {
-	if (value.len == 0) {
-		try file.writeStreamingAll(init.io, "''");
-		return;
-	}
-	for (value) |byte| {
-		const safe = std.ascii.isAlphanumeric(byte) or byte == '_' or byte == '-' or byte == '.' or byte == '/' or byte == ':' or byte == ',' or byte == '=' or byte == '+' or byte == '%';
-		if (!safe) try file.writeStreamingAll(init.io, "\\");
-		try file.writeStreamingAll(init.io, &.{byte});
-	}
-}
-
 fn runCommand(init: std.process.Init, command: []const u8, args: []const []const u8) !u8 {
 	var argv: std.ArrayListUnmanaged([]const u8) = .empty;
 	try argv.append(init.arena.allocator(), command);
@@ -445,42 +433,11 @@ fn runCommand(init: std.process.Init, command: []const u8, args: []const []const
 		try reportError(init, "cannot execute command", err);
 		return 127;
 	};
-	return termExitCode(try child.wait(init.io));
-}
-
-fn termExitCode(term: std.process.Child.Term) u8 {
-	return switch (term) {
-		.exited => |code| code,
-		.signal => |signal| @intCast(@min(255, 128 + @intFromEnum(signal))),
-		.stopped => |signal| @intCast(@min(255, 128 + @intFromEnum(signal))),
-		.unknown => 1,
-	};
-}
-
-const Budget = struct { maximum: usize, safe: usize };
-
-fn argBudget(init: std.process.Init) ?Budget {
-	var maximum: usize = 0;
-	if (init.environ_map.get("GLOB_ARG_MAX")) |value| {
-		maximum = std.fmt.parseInt(usize, value, 10) catch return null;
-	} else maximum = switch (builtin.target.os.tag) {
-		.linux => 2 * 1024 * 1024,
-		.macos => 256 * 1024,
-		else => return null,
-	};
-	var buffer = maximum / 10;
-	if (buffer < 4096) buffer = 4096;
-	return .{ .maximum = maximum, .safe = if (maximum > buffer) maximum - buffer else maximum };
-}
-
-fn argumentBytes(command: []const u8, args: []const []const u8) usize {
-	var total = command.len + 1;
-	for (args) |arg| total += arg.len + 1;
-	return total;
+	return cmd.termExitCode(try child.wait(init.io));
 }
 
 fn runBatched(init: std.process.Init, command: []const u8, args: []const []const u8) !u8 {
-	const budget = argBudget(init) orelse {
+	const budget = cmd.argBudget(init) orelse {
 		try stderr(init, "Warning: ARG_MAX unavailable; batching one argument per command\n");
 		var overall: u8 = 0;
 		for (args, 0..) |arg, index| {
@@ -515,7 +472,7 @@ fn runBatched(init: std.process.Init, command: []const u8, args: []const []const
 	if (start < args.len) try chunks.append(init.arena.allocator(), .{ .start = start, .end = args.len });
 	if (chunks.items.len > 1) {
 		var buffer: [128]u8 = undefined;
-		const prefix = if (argumentBytes(command, args) > budget.safe) "Results > ARG_MAX; batching results" else "Batching results";
+		const prefix = if (cmd.argumentBytes(command, args) > budget.safe) "Results > ARG_MAX; batching results" else "Batching results";
 		try stderr(init, try std.fmt.bufPrint(&buffer, "{s} into {d} batches:\n", .{ prefix, chunks.items.len }));
 	}
 	var overall: u8 = 0;
@@ -554,72 +511,4 @@ fn reportDiagnostic(init: std.process.Init, context: []const u8, diagnostic: glo
 	else
 		try std.fmt.bufPrint(&message_buffer, "glob: {s}: {s}\n", .{ context, detail });
 	try stderr(init, message);
-}
-
-fn dotPathAllowed(pattern: []const u8, path: []const u8) bool {
-	return dotPathAllowedInner(pattern, path, false);
-}
-
-fn dotPathAllowedInner(pattern: []const u8, path: []const u8, needs_descendant: bool) bool {
-	if (!hasHiddenComponent(path)) return true;
-	if (std.mem.startsWith(u8, pattern, "regex:") or std.mem.indexOf(u8, pattern, "%r") != null) return false;
-	const glob_pattern = if (std.mem.startsWith(u8, pattern, "glob:")) pattern[5..] else pattern;
-	return dotComponentsAllowed(trimPathPrefix(glob_pattern), trimPathPrefix(path), needs_descendant);
-}
-
-fn dotComponentsAllowed(pattern: []const u8, path: []const u8, needs_descendant: bool) bool {
-	if (path.len == 0) return !needs_descendant or pattern.len > 0;
-	if (pattern.len == 0) return false;
-	const pattern_end = std.mem.indexOfScalar(u8, pattern, '/') orelse pattern.len;
-	const path_end = std.mem.indexOfScalar(u8, path, '/') orelse path.len;
-	const pattern_component = pattern[0..pattern_end];
-	const path_component = path[0..path_end];
-	const pattern_rest = trimLeadingSlashes(pattern[pattern_end..]);
-	const path_rest = trimLeadingSlashes(path[path_end..]);
-	if (std.mem.eql(u8, pattern_component, "**")) {
-		if (dotComponentsAllowed(pattern_rest, path, needs_descendant)) return true;
-		if (path_component[0] == '.') return false;
-		return dotComponentsAllowed(pattern, path_rest, needs_descendant);
-	}
-	if (path_component[0] == '.' and !std.mem.startsWith(u8, pattern_component, ".")) return false;
-	return dotComponentsAllowed(pattern_rest, path_rest, needs_descendant);
-}
-
-fn trimPathPrefix(path: []const u8) []const u8 {
-	const without_current = if (std.mem.startsWith(u8, path, "./")) path[2..] else path;
-	return trimLeadingSlashes(without_current);
-}
-
-fn trimLeadingSlashes(path: []const u8) []const u8 {
-	return std.mem.trimStart(u8, path, "/");
-}
-
-fn hasHiddenComponent(path: []const u8) bool {
-	var parts = std.mem.splitScalar(u8, path, '/');
-	while (parts.next()) |part| if (part.len > 1 and part[0] == '.' and !std.mem.eql(u8, part, "..")) return true;
-	return false;
-}
-
-const TraversalPlan = struct { root: []const u8, prefix: []const u8, max_depth: ?usize };
-
-fn traversalPlan(source: []const u8, case_insensitive: bool) TraversalPlan {
-	// This is a conservative filesystem work bound, never a second matcher.
-	// Regex fragments, globstar and extglob repetition may consume an
-	// unbounded number of separators; globlike still decides every match.
-	if (std.mem.startsWith(u8, source, "regex:")) return .{ .root = ".", .prefix = "", .max_depth = null };
-	const pattern = if (std.mem.startsWith(u8, source, "glob:")) source[5..] else source;
-	const special = std.mem.indexOfAny(u8, pattern, "*?[%{\\+@!(") orelse pattern.len;
-	const literal_end = if (case_insensitive) 0 else special;
-	const slash = std.mem.lastIndexOfScalar(u8, pattern[0..literal_end], '/');
-	const absolute = std.mem.startsWith(u8, pattern, "/");
-	const prefix = if (slash) |at| pattern[0..if (at == 0) 1 else at] else if (absolute) "/" else if (std.mem.startsWith(u8, pattern, "./")) "." else "";
-	const rest = if (prefix.len > 0) std.mem.trimStart(u8, pattern[prefix.len..], "/") else pattern;
-	const recursive = std.mem.indexOf(u8, pattern, "**") != null or
-		std.mem.indexOfScalar(u8, pattern, '%') != null or
-		(std.mem.indexOfScalar(u8, rest, '(') != null and std.mem.indexOfScalar(u8, rest, '/') != null);
-	return .{
-		.root = if (prefix.len == 0) "." else prefix,
-		.prefix = prefix,
-		.max_depth = if (recursive) null else std.mem.countScalar(u8, rest, '/') + 1,
-	};
 }

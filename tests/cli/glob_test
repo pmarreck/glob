@@ -177,6 +177,37 @@ check_result '--version reports the compiled REV, without environment overrides'
 run printf '%s\n' --version
 check_result 'command-mode --version remains a child argument' 0 '--version' ''
 
+run command ls '*.txt'
+check_contains 'shell builtin command fails with nonzero exit instead of printing args' 127 '' 'glob: Error: command not found: command (shell builtins cannot be run by glob; use an executable command instead)'
+tests=$((tests + 1))
+if [[ ! -s "$stdout_file" ]]; then
+	pass 'shell builtin command emits nothing on stdout'
+else
+	fail 'shell builtin command emits nothing on stdout' "stdout=$(cat "$stdout_file")"
+fi
+
+run command
+check_contains 'single-argument shell builtin fails instead of printing its name' 127 '' 'shell builtins cannot be run by glob'
+
+run notarealcommand -c x '*.txt'
+check_contains 'unknown command fails with exit 127 instead of falling back to direct mode' 127 '' 'glob: Error: command not found: notarealcommand'
+tests=$((tests + 1))
+if [[ ! -s "$stdout_file" ]]; then
+	pass 'unknown command emits nothing on stdout'
+else
+	fail 'unknown command emits nothing on stdout' "stdout=$(cat "$stdout_file")"
+fi
+
+run ugrep -n foo '*.txt'
+check_contains 'unknown command with -n flag fails with exit 127 instead of falling back to direct mode' 127 '' 'glob: Error: command not found: ugrep'
+
+run ./missing-script '*.txt'
+check_contains 'missing relative executable path fails with exit 127' 127 '' 'glob: Error: command not found: ./missing-script'
+
+touch "$scratch/work/literal-file"
+run literal-file '*.png'
+check_result 'existing non-executable file still runs in direct mode' 0 $'image.png\nliteral-file' ''
+
 if (( failures == 0 )); then
 	printf '1..%d\n' "$tests"
 else
