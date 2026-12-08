@@ -52,7 +52,9 @@
 							mkdir -p "$ZIG_GLOBAL_CACHE_DIR"
 							cp -R ${zigDeps}/p "$ZIG_GLOBAL_CACHE_DIR/"
 							chmod -R u+w "$ZIG_GLOBAL_CACHE_DIR"
-							zig build -Doptimize=ReleaseFast -Dbuild-revision=${buildRevision} --prefix "$out" ${pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux "-Dtarget=${pkgs.stdenv.hostPlatform.parsed.cpu.name}-linux-musl"}
+							zig_jobs=()
+							if [ "''${NIX_BUILD_CORES:-0}" -gt 0 ]; then zig_jobs=(-j"$NIX_BUILD_CORES"); fi
+							zig build "''${zig_jobs[@]}" -Doptimize=ReleaseFast -Dbuild-revision=${buildRevision} --prefix "$out" ${pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux "-Dtarget=${pkgs.stdenv.hostPlatform.parsed.cpu.name}-linux-musl"}
 							runHook postBuild
 						'';
 						installPhase = "true";
@@ -64,7 +66,7 @@
 							platforms = systems;
 						};
 					};
-					testTools = [ pkgs.bash pkgs.coreutils pkgs.gnugrep pkgs.gnused pkgs.git ] ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.binutils pkgs.glibc.bin pkgs.strace ];
+					testTools = [ pkgs.bash pkgs.coreutils pkgs.gnugrep pkgs.gnused pkgs.git ] ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.binutils pkgs.glibc.bin pkgs.strace pkgs.util-linux ];
 					test = pkgs.stdenvNoCC.mkDerivation {
 						pname = "glob-tests";
 						version = "0.3.0";
@@ -100,7 +102,7 @@
 			devShells = forAllSystems (system: let pkgs = nixpkgs.legacyPackages.${system}; in {
 				default = pkgs.mkShell {
 					packages = [ pkgs.bashInteractive pkgs.luajit pkgs.shellcheck pkgs.git zig-overlay.packages.${system}."0.16.0" ]
-						++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.binutils pkgs.strace ];
+						++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.binutils pkgs.strace pkgs.util-linux ];
 				};
 			});
 		};

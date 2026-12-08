@@ -6,6 +6,7 @@ const cmd = @import("command.zig");
 const ignore = @import("ignore.zig");
 const traversal = @import("traversal.zig");
 const build_identity = @import("build_identity");
+const summary = @import("summary.zig");
 
 const version = "0.3.0";
 
@@ -312,9 +313,19 @@ const SkipSummary = struct {
 		}
 	}
 	fn report(self: *const SkipSummary, init: std.process.Init) !void {
-		var buffer: [384]u8 = undefined;
-		if (self.hidden > 0) try stderr(init, try std.fmt.bufPrint(&buffer, "skipped {d} hidden entries ({d} directory subtrees not scanned); use --hidden, --dotglob or --all to include them; --mute silences this summary.\n", .{ self.hidden, self.hidden_dirs }));
-		if (self.gitignored > 0) try stderr(init, try std.fmt.bufPrint(&buffer, "skipped {d} .gitignore entries ({d} directory subtrees not scanned); use --gitignore or --gitignored to include them; --mute silences this summary.\n", .{ self.gitignored, self.gitignored_dirs }));
+		if (self.hidden == 0 and self.gitignored == 0) return;
+		const output = std.Io.File.stderr();
+		const styled = (output.isTty(init.io) catch false) and
+			init.environ_map.get("NO_COLOR") == null and
+			!std.mem.eql(u8, init.environ_map.get("TERM") orelse "", "dumb");
+		var buffer: [640]u8 = undefined;
+		const message = try summary.format(&buffer, .{
+			.hidden = self.hidden,
+			.gitignored = self.gitignored,
+			.hidden_dirs = self.hidden_dirs,
+			.gitignored_dirs = self.gitignored_dirs,
+		}, styled);
+		try output.writeStreamingAll(init.io, message);
 	}
 };
 

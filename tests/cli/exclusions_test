@@ -27,6 +27,11 @@ if ! grep -q -- '--hidden' "$scratch/err" || ! grep -q -- '--gitignored' "$scrat
 	printf 'FAIL exclusion summary must count two .gitignore frontier entries and explain both overrides\n' >&2
 	failures=$((failures + 1))
 fi
+plain_summary=$(cat "$scratch/err")
+if [[ $(wc -l < "$scratch/err") != 1 || $(grep -o -- '--mute' "$scratch/err" | wc -l) != 1 || "$plain_summary" == *$'\033'* ]]; then
+	printf 'FAIL redirected exclusions must be one plain summary with one mute hint\n' >&2
+	failures=$((failures + 1))
+fi
 check 'mute changes only diagnostics' "$visible" --mute '**/word*'
 if [[ -s "$scratch/err" ]]; then printf 'FAIL --mute must silence summaries\n' >&2; failures=$((failures + 1)); fi
 check 'hidden override is independent' $'.cache/deep/word-hidden\nvisible/word-visible\nword-root' --hidden --mute '**/word*'
@@ -97,5 +102,47 @@ git -c init.templateDir= init -q "$scratch/meta/project" || exit 1
 printf '*/\n' > "$scratch/meta/.gitignore"
 touch "$scratch/meta/project/word-project"
 check 'separately rooted repository ignores outer rules' "$scratch/meta/project/word-project" --mute "$scratch/meta/project/**/word*"
+
+# These command strings are expanded by the PTY's child shell, not this one.
+# shellcheck disable=SC2016
+if [[ $(uname -s) == Linux ]]; then
+	cd "$scratch/work" || exit 1
+	# script supplies a real PTY. Redirect the child's stdout separately so the
+	# decision is demonstrably based on stderr, not the process's stdout.
+	capture_terminal() {
+		local command=$1; shift
+		env -u NO_COLOR -u BASH_ENV -u ENV HOME="$scratch/home" TERM=xterm-256color SHELL="$BASH" GLOB_BIN="$glob_bin" GLOB_TEST_STDERR="$scratch/redirected" "$@" \
+			script -q -e -c "$command" /dev/null < /dev/null > "$scratch/pty" 2> "$scratch/pty-harness-error"
+		local pty_status=$?
+		tr -d '\r' < "$scratch/pty" > "$scratch/pty-normalized"
+		if [[ $pty_status != 0 ]]; then
+			printf 'FAIL PTY command exited %s\n' "$pty_status" >&2
+			cat "$scratch/pty-harness-error" >&2
+			failures=$((failures + 1))
+		fi
+	}
+	capture_terminal 'exec "$GLOB_BIN" "**/word*" > /dev/null'
+	terminal_summary=$(cat "$scratch/pty-normalized")
+	if [[ "$terminal_summary" != $'\033[2;3m'"$plain_summary"$'\033[0m' ]]; then
+		printf 'FAIL terminal stderr must wrap the same single summary in dim italic and reset\n' >&2
+		failures=$((failures + 1))
+	fi
+	capture_terminal 'exec "$GLOB_BIN" "**/word*" > /dev/null' NO_COLOR=1
+	if [[ $(cat "$scratch/pty-normalized") != "$plain_summary" ]]; then
+		printf 'FAIL NO_COLOR must suppress styling even on terminal stderr\n' >&2; failures=$((failures + 1))
+	fi
+	capture_terminal 'exec "$GLOB_BIN" "**/word*" > /dev/null' TERM=dumb
+	if [[ $(cat "$scratch/pty-normalized") != "$plain_summary" ]]; then
+		printf 'FAIL TERM=dumb must suppress styling\n' >&2; failures=$((failures + 1))
+	fi
+	capture_terminal 'exec "$GLOB_BIN" --mute "**/word*" > /dev/null'
+	if [[ -s "$scratch/pty-normalized" ]]; then
+		printf 'FAIL muted terminal summaries must emit no text or ANSI codes\n' >&2; failures=$((failures + 1))
+	fi
+	capture_terminal 'exec "$GLOB_BIN" "**/word*" 2> "$GLOB_TEST_STDERR"'
+	if [[ $(cat "$scratch/redirected") != "$plain_summary" ]]; then
+		printf 'FAIL terminal stdout must not style redirected stderr\n' >&2; failures=$((failures + 1))
+	fi
+fi
 if (( failures == 0 )); then printf 'PASS default exclusion results, overrides, summaries, mute, and pruning\n'; fi
 exit "$failures"
