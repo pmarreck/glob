@@ -177,7 +177,10 @@ check_result '--version reports the compiled REV, without environment overrides'
 run printf '%s\n' --version
 check_result 'command-mode --version remains a child argument' 0 '--version' ''
 
-run command ls '*.txt'
+# A builtin's name may also have an executable on the host (macOS ships
+# /usr/bin/command). Negative lookup tests need an independently empty PATH.
+empty_path="$scratch/no-executables"
+run_env PATH="$empty_path" "$glob_bin" command ls '*.txt'
 check_contains 'shell builtin command fails with nonzero exit instead of printing args' 127 '' 'glob: Error: command not found: command (shell builtins cannot be run by glob; use an executable command instead)'
 tests=$((tests + 1))
 if [[ ! -s "$stdout_file" ]]; then
@@ -186,10 +189,10 @@ else
 	fail 'shell builtin command emits nothing on stdout' "stdout=$(cat "$stdout_file")"
 fi
 
-run command
+run_env PATH="$empty_path" "$glob_bin" command
 check_contains 'single-argument shell builtin fails instead of printing its name' 127 '' 'shell builtins cannot be run by glob'
 
-run notarealcommand -c x '*.txt'
+run_env PATH="$empty_path" "$glob_bin" notarealcommand -c x '*.txt'
 check_contains 'unknown command fails with exit 127 instead of falling back to direct mode' 127 '' 'glob: Error: command not found: notarealcommand'
 tests=$((tests + 1))
 if [[ ! -s "$stdout_file" ]]; then
@@ -198,11 +201,21 @@ else
 	fail 'unknown command emits nothing on stdout' "stdout=$(cat "$stdout_file")"
 fi
 
-run ugrep -n foo '*.txt'
+run_env PATH="$empty_path" "$glob_bin" ugrep -n foo '*.txt'
 check_contains 'unknown command with -n flag fails with exit 127 instead of falling back to direct mode' 127 '' 'glob: Error: command not found: ugrep'
 
 run ./missing-script '*.txt'
 check_contains 'missing relative executable path fails with exit 127' 127 '' 'glob: Error: command not found: ./missing-script'
+
+# Positive control: an actual executable takes priority over a builtin name.
+mkdir -p "$scratch/executables"
+ln -s "$glob_bin" "$scratch/executables/command"
+run_env PATH="$scratch/executables" "$glob_bin" command --version
+check_result 'an executable named like a shell builtin still runs' 0 "$expected_revision" ''
+run true
+check_result 'a command with no arguments still executes' 0 '' ''
+run --mute "$scratch/executables/command" --version 'missing-*.asset'
+check_result 'flags do not hide an unmatched-only pattern from the no-match guard' 1 '' 'glob: Error: No matches found for pattern(s): missing-*.asset'
 
 touch "$scratch/work/literal-file"
 run literal-file '*.png'

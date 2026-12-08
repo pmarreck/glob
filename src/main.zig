@@ -163,7 +163,9 @@ pub fn main(init: std.process.Init) !u8 {
 		}
 	}
 
-	if (!found) {
+	// A command needs no pathname operands; flags alone are valid too. Keep
+	// refusing unmatched-only expansions so they cannot silently run bare.
+	if (!found and (command_name == null or patterns.items.len > 0)) {
 		if (patterns.items.len > 0) {
 			try stderr(init, "Error: No matches found for pattern(s): ");
 			for (patterns.items, 0..) |pattern, index| {
