@@ -144,5 +144,16 @@ if [[ $(uname -s) == Linux ]]; then
 		printf 'FAIL terminal stdout must not style redirected stderr\n' >&2; failures=$((failures + 1))
 	fi
 fi
+
+# Direct component lookups retain default exclusions; explicitly naming an
+# ignored component does not silently bypass .gitignore.
+component_root="$scratch/components"
+mkdir -p "$component_root/a/blocked" "$component_root/b/blocked" "$component_root/.secret/blocked"
+touch "$component_root/a/blocked/leaf" "$component_root/b/blocked/leaf" "$component_root/.secret/blocked/leaf"
+printf 'blocked/\n' > "$component_root/.gitignore"
+check 'literal ignored components remain excluded' sentinel --mute "$component_root/*/blocked/leaf" sentinel
+check 'component lookup gitignore override keeps hidden exclusion' "$component_root/a/blocked/leaf"$'\n'"$component_root/b/blocked/leaf" --mute --gitignored "$component_root/*/blocked/leaf"
+check 'component lookup hidden override keeps gitignore exclusion' sentinel --mute --hidden "$component_root/*/blocked/leaf" sentinel
+check 'component lookup all override includes both policies' "$component_root/.secret/blocked/leaf"$'\n'"$component_root/a/blocked/leaf"$'\n'"$component_root/b/blocked/leaf" --mute --all "$component_root/*/blocked/leaf"
 if (( failures == 0 )); then printf 'PASS default exclusion results, overrides, summaries, mute, and pruning\n'; fi
 exit "$failures"

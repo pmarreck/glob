@@ -7,22 +7,12 @@ const ignore = @import("ignore.zig");
 const traversal = @import("traversal.zig");
 const build_identity = @import("build_identity");
 const summary = @import("summary.zig");
+const cli = @import("options.zig");
 
 const version = "0.3.0";
 
-const OutputFormat = enum { newline, space, nul, double_quote };
-
-const Options = struct {
-	ignore_case: bool = false,
-	include_dotfiles: bool = false,
-	include_gitignored: bool = false,
-	mute: bool = false,
-	batch: bool = false,
-	dry_run: bool = false,
-	format: OutputFormat = .newline,
-	saw_space: bool = false,
-	saw_nul: bool = false,
-};
+const OutputFormat = cli.OutputFormat;
+const Options = cli.Options;
 
 const help =
 	\\glob: A utility for controlled glob expansion
@@ -46,6 +36,10 @@ const help =
 	\\  -n                               Shell-escaped, space-separated output
 	\\  -0                               NUL-separated output
 	\\
+	\\Glob options must come before the first command or pattern. A leading -- ends
+	\\glob options. All arguments after a command name belong to that command.
+	\\Direct mode rejects misplaced flags; use -- or ./-n for literal flag filenames.
+	\\
 	\\Patterns that match nothing are omitted. Direct mode exits 1 when nothing
 	\\matches. Output is sorted in locale-independent code-point order. Command mode
 	\\preserves argument order and sorts only the members expanded from each pattern.
@@ -65,55 +59,20 @@ pub fn main(init: std.process.Init) !u8 {
 		try stderr(init, help);
 		return 2;
 	}
-	if (std.mem.eql(u8, raw.items[0], "-h") or std.mem.eql(u8, raw.items[0], "--help")) {
-		try stdout(init, help);
-		return 0;
-	}
-	if (std.mem.eql(u8, raw.items[0], "--about")) {
-		try printAbout(init);
-		return 0;
-	}
-	if (std.mem.eql(u8, raw.items[0], "--version")) {
-		try stdout(init, build_identity.revision);
-		try stdout(init, "\n");
-		return 0;
-	}
-
-	var options: Options = .{};
-	var parsed: std.ArrayListUnmanaged([]const u8) = .empty;
-	for (raw.items) |arg| {
-		if (std.mem.eql(u8, arg, "-i") or std.mem.eql(u8, arg, "--ignore-case")) {
-			options.ignore_case = true;
-		} else if (std.mem.eql(u8, arg, "--dotglob") or std.mem.eql(u8, arg, "--dotfiles") or std.mem.eql(u8, arg, "--hidden")) {
-			options.include_dotfiles = true;
-		} else if (std.mem.eql(u8, arg, "--gitignore") or std.mem.eql(u8, arg, "--gitignored")) {
-			options.include_gitignored = true;
-		} else if (std.mem.eql(u8, arg, "--all")) {
-			options.include_dotfiles = true;
-			options.include_gitignored = true;
-		} else if (std.mem.eql(u8, arg, "--mute")) {
-			options.mute = true;
-		} else if (std.mem.eql(u8, arg, "--batch")) {
-			options.batch = true;
-		} else if (std.mem.eql(u8, arg, "--dry-run") or std.mem.eql(u8, arg, "--debug")) {
-			options.dry_run = true;
-		} else if (std.mem.eql(u8, arg, "--double-quote")) {
-			options.format = .double_quote;
-		} else if (std.mem.eql(u8, arg, "-n")) {
-			options.saw_space = true;
-			if (options.format != .double_quote) options.format = .space;
-		} else if (std.mem.eql(u8, arg, "-0")) {
-			options.saw_nul = true;
-			if (options.format != .double_quote) options.format = .nul;
-		} else {
-			try parsed.append(init.arena.allocator(), arg);
-		}
+	const arguments = cli.parse(raw.items);
+	const options = arguments.options;
+	const parsed = arguments.operands;
+	switch (arguments.action) {
+		.run => {},
+		.help => { try stdout(init, help); return 0; },
+		.about => { try printAbout(init); return 0; },
+		.version => { try stdout(init, build_identity.revision); try stdout(init, "\n"); return 0; },
 	}
 	if (options.format == .double_quote) {
 		if (options.saw_space) try stderr(init, "Warning: -n is ignored when --double-quote is used\n");
 		if (options.saw_nul) try stderr(init, "Warning: -0 is ignored when --double-quote is used\n");
 	}
-	if (parsed.items.len == 0) {
+	if (parsed.len == 0) {
 		try stderr(init, "Error: No arguments provided after option parsing\n");
 		try stderr(init, help);
 		return 2;
@@ -121,7 +80,7 @@ pub fn main(init: std.process.Init) !u8 {
 
 	var expanded_args: std.ArrayListUnmanaged([]const u8) = .empty;
 	var first_was_brace_expanded = false;
-	for (parsed.items, 0..) |arg, idx| {
+	for (parsed, 0..) |arg, idx| {
 		const expansion = try brace.expand(init.arena.allocator(), arg);
 		if (idx == 0 and (expansion.items.len != 1 or !std.mem.eql(u8, expansion.items[0], arg))) {
 			first_was_brace_expanded = true;
@@ -132,7 +91,7 @@ pub fn main(init: std.process.Init) !u8 {
 	var command_name: ?[]const u8 = null;
 	if (expanded_args.items.len > 0) {
 		const first = expanded_args.items[0];
-		switch (cmd.classifyFirst(init, first, isPattern(first), first_was_brace_expanded, parsed.items.len, options.dry_run or options.batch)) {
+		switch (cmd.classifyFirst(init, first, isPattern(first), first_was_brace_expanded, parsed.len, options.dry_run or options.batch)) {
 			.command => |name| {
 				command_name = name;
 				_ = expanded_args.orderedRemove(0);
@@ -150,6 +109,16 @@ pub fn main(init: std.process.Init) !u8 {
 				try stderr(init, " (not an executable on PATH, existing path, or glob pattern)\n");
 				return 127;
 			},
+		}
+	}
+	if (command_name == null and !arguments.explicit_end) {
+		for (parsed) |arg| {
+			if (arg.len > 1 and arg[0] == '-') {
+				try stderr(init, "Error: options must precede the first pattern; move ");
+				try stderr(init, arg);
+				try stderr(init, " before it, or put -- before the patterns to name literal flags\n");
+				return 2;
+			}
 		}
 	}
 	if (command_name != null and options.format == .double_quote) {
@@ -360,8 +329,8 @@ fn expandPattern(init: std.process.Init, source: []const u8, options: Options, f
 			return .{};
 		}
 	}
-	var walker = try directory.walkSelectively(init.gpa);
-	defer walker.deinit();
+	var walker = try traversal.Walker.init(init.gpa, init.io, directory, plan, source, options.ignore_case);
+	defer walker.deinit(init.io);
 
 	var expansion: Expansion = .{};
 	var candidate_buffer: std.ArrayListUnmanaged(u8) = .empty;

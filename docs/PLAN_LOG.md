@@ -31,3 +31,12 @@ Completed work retired from `PLAN.md`.
 - [x] [Globlike engine migration] Add a Nix-built filesystem adapter that pins and invokes `globlike` as the sole matcher while preserving current CLI behavior (completed 2026-10-28; context: intents/globlike-engine.md).
 - [x] [Globlike engine migration] Preserve the characterized extended-glob contract in `globlike` and pin its tested commit without a local grammar fork (completed 2026-10-28 at globlike `5976ebd`; context: intents/globlike-engine.md).
 - [x] [Globlike engine migration] Remove the Bash matching helper after source-tree and packaged regression suites pass, then publish and verify the exact commit (completed 2026-10-28; `e8876e1` passed both Mechatron targets in 3 seconds; context: intents/globlike-engine.md).
+
+## Retired 2026-12-08
+
+- [x] [Transparent default exclusions] Prune hidden and .gitignore-excluded subtrees, preserve explicit overrides, and report unique skipped frontier entries unless --mute is specified. (done 2026-11-25 18:54 EST; commit: this commit)
+- [x] [Transparent default exclusions] Differential-test ignore semantics against Git and enforce pruning with directory syscall traces before shipping. (done 2026-11-25 18:54 EST; commit: this commit)
+- [x] [Bounded directory traversal] Reproduce the slow single-component glob, bound traversal to the pattern's possible depth/root, and enforce the work bound with independent directory syscall traces. (context: docs/traversal-performance.md; done 2026-11-19 11:10 EST; commit: this commit)
+- [x] [Standalone native executable] Port the characterized CLI adapter into the Zig executable and retire the Bash wrapper, sidecar engine, `GLOB_ENGINE`, and ambient Bash-option inheritance. (done 2026-11-19 10:33 EST; commit: this commit)
+- [x] [Standalone native executable] Publish the native host executable through `./build`, prove Linux static linkage and no runtime PATH/Nix dependency, then pass the complete package suite. (done 2026-11-19 10:33 EST; commit: this commit)
+- [x] [Standalone native executable] Add the general build-product runtime-independence contract and gates to `writing-nix`, with language skills routing to that authority where relevant. (done 2026-11-19 10:39 EST; commit f931d2b)

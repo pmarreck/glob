@@ -81,6 +81,13 @@ glob [OPTIONS] PATTERN...
 glob [OPTIONS] COMMAND [ARG...]
 ```
 
+Put glob's options before the first command or pattern. A leading `--` ends
+glob's options. All flags after a command name belong to that command:
+`glob --mute grep -i -n foo '*.txt'` preserves grep's `-i` and `-n`.
+In direct listing mode, misplaced flags are errors: write `glob -n '*.md'`,
+not `glob '*.md' -n`. To name an option-like file, use `glob -- -n` or
+`glob ./-n`.
+
 Options:
 
 - `-i`, `--ignore-case`: case-insensitive matching.
@@ -152,11 +159,15 @@ sets, command ordering, recursive and extended patterns, hidden files, case
 folding, all output formats, dry runs, help, and the absence of a `compgen`
 dependency.
 
-Ordinary pathname globs scan only their possible path depth, starting at a
-literal directory prefix when one is available. `glob 'mecha*'` reads the
-current directory once without opening its descendants. Recursive patterns and
-regex excerpts retain recursive traversal. Linux tests inspect kernel directory
-syscalls to enforce that work bound; see [performance evidence](docs/traversal-performance.md).
+Ordinary pathname globs start at a literal directory prefix and expand one
+component at a time. Wildcards enumerate matching parent directories; literal
+components use direct lookups. `glob 'mecha*'` reads the current directory
+once, and `glob '*/leaf'` also reads only that directory, then probes `leaf`
+in each surviving parent. Case-insensitive literal components require directory
+enumeration. Recursive patterns, regex excerpts and complex separator syntax
+retain the conservative walk. Linux tests inspect kernel directory syscalls
+and compare results with Bash to enforce the work bound; see
+[performance evidence](docs/traversal-performance.md).
 
 The exclusion suite additionally checks results against `git check-ignore`
 and verifies that hidden and gitignored subtrees are never enumerated by

@@ -208,6 +208,34 @@ touch "$scratch/work/literal-file"
 run literal-file '*.png'
 check_result 'existing non-executable file still runs in direct mode' 0 $'image.png\nliteral-file' ''
 
+# The child, not glob, owns every argument after its command name. The argv
+# probe uses bash's positional parameters so no option spelling has meaning.
+child_flags=(-i --ignore-case -n -0 --all --hidden --dotglob --dotfiles --gitignore --gitignored --mute --batch --dry-run --debug --double-quote -h --help --about --version --)
+for child_flag in "${child_flags[@]}"; do
+	run --mute bash -c 'printf "<%s>\n" "$@"' probe "$child_flag" 'literal value' '*.png'
+	check_result "child owns $child_flag after the command" 0 "<$child_flag>"$'\n<literal value>\n<image.png>' ''
+done
+run --mute -- bash -c 'printf "<%s>\n" "$@"' probe -i -- '*.png'
+check_result 'leading -- ends glob options and preserves child --' 0 $'<-i>\n<-->\n<image.png>' ''
+run bash -c 'printf "%s\n" "$@"' probe --mute '*.txt'
+check_contains 'child --mute does not silence glob exclusion notes' 0 '--mute' "$hidden_single"
+printf 'Foo here\n' > "$scratch/work/case-needle.txt"
+run --mute grep -i -n foo 'case-*.txt'
+check_result 'real grep keeps its case and line-number flags' 0 '1:Foo here' ''
+run --mute -i bash -c 'printf "%s\n" "$@"' probe 'IMAGE.PN?'
+check_result 'leading -i controls glob matching' 0 'image.png' ''
+run '*.png' -n
+check_contains 'direct listing rejects a misplaced flag with a correction' 2 '' 'options must precede'
+tests=$((tests + 1))
+if [[ ! -s "$stdout_file" ]]; then pass 'misplaced direct-mode flag produces no partial results'; else fail 'misplaced direct-mode flag produces no partial results'; fi
+touch "$scratch/work/-n"
+run -- -n
+check_result 'leading -- permits a literal flag filename' 0 '-n' ''
+run ./-n
+check_result 'explicit relative path permits a literal flag filename' 0 './-n' ''
+run --mute --version
+check_result 'version remains a leading glob option after another option' 0 "$expected_revision" ''
+
 if (( failures == 0 )); then
 	printf '1..%d\n' "$tests"
 else

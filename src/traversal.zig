@@ -1,6 +1,36 @@
 const std = @import("std");
+const components = @import("component_walk.zig");
 
 pub const Plan = struct { root: []const u8, prefix: []const u8, max_depth: ?usize };
+
+pub const Walker = union(enum) {
+	full: std.Io.Dir.SelectiveWalker,
+	bounded: components.Walker,
+
+	pub fn init(allocator: std.mem.Allocator, io: std.Io, directory: std.Io.Dir, shape: Plan, source: []const u8, ignore_case: bool) !Walker {
+		const pattern = if (std.mem.startsWith(u8, source, "glob:")) source[5..] else source;
+		const rest = std.mem.trimStart(u8, pattern[shape.prefix.len..], "/");
+		if (shape.max_depth != null) {
+			if (try components.Walker.init(allocator, io, directory, rest, ignore_case)) |walker| return .{ .bounded = walker };
+		}
+		return .{ .full = try directory.walkSelectively(allocator) };
+	}
+
+	pub fn next(self: *Walker, io: std.Io) !?std.Io.Dir.Walker.Entry {
+		return switch (self.*) { .full => |*walker| try walker.next(io), .bounded => |*walker| try walker.next(io) };
+	}
+
+	pub fn enter(self: *Walker, io: std.Io, entry: std.Io.Dir.Walker.Entry) !void {
+		switch (self.*) { .full => |*walker| try walker.enter(io, entry), .bounded => |*walker| try walker.enter(io, entry) }
+	}
+
+	pub fn deinit(self: *Walker, io: std.Io) void {
+		switch (self.*) {
+			.full => |*walker| { while (walker.stack.items.len > 0) walker.leave(io); walker.deinit(); },
+			.bounded => |*walker| walker.deinit(io),
+		}
+	}
+};
 
 pub fn dotPathAllowed(pattern: []const u8, path: []const u8) bool {
 	return dotPathAllowedInner(pattern, path, false);

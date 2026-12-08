@@ -8,6 +8,9 @@ trap 'cd "$repo_root"; case "$scratch" in "${TMPDIR:-/tmp}"/glob-traversal.*) rm
 mkdir -p "$scratch/work/mecha-one/deep" "$scratch/work/other/deep/deep/deep" "$scratch/work/nested/deeper"
 touch "$scratch/work/mecha-two" "$scratch/work/nested/one.txt" "$scratch/work/nested/deeper/two.txt"
 touch "$scratch/work/other/deep/deep/deep/hit.asset"
+mkdir -p "$scratch/work/nested/.named"
+touch "$scratch/work/nested/deeper/leaf" "$scratch/work/nested/.named/leaf"
+touch "$scratch/work/mecha-one/deep/one.asset" "$scratch/work/other/deep/two.asset"
 cd "$scratch/work"
 
 check() {
@@ -29,6 +32,19 @@ check 'regex:nested/.*[.]txt' $'nested/deeper/two.txt\nnested/one.txt'
 check 'nested/%r{.*}[.]txt' $'nested/deeper/two.txt\nnested/one.txt'
 check '@(nested/one.txt|nested/deeper/two.txt)' $'nested/deeper/two.txt\nnested/one.txt'
 check 'other/+(deep/)hit.asset' 'other/deep/deep/deep/hit.asset'
+check '*/one.txt' 'nested/one.txt'
+check '*/deeper/leaf' 'nested/deeper/leaf'
+check '*/.named/leaf' 'nested/.named/leaf'
+check '*/deep/*.asset' $'mecha-one/deep/one.asset\nother/deep/two.asset'
+check '[nm]*/one.txt' 'nested/one.txt'
+for pattern in '*/one.txt' '*/deeper/leaf' '*/.named/leaf' '*/deep/*.asset' '[nm]*/one.txt' 'n*/*.txt'; do
+	oracle=$(bash --noprofile --norc -c 'compgen -G "$1"' _ "$pattern" | LC_ALL=C sort)
+	actual=$("$glob_bin" --mute "$pattern")
+	if [[ "$actual" != "$oracle" ]]; then
+		printf 'FAIL component results differ from Bash for %s\n' "$pattern" >&2
+		exit 1
+	fi
+done
 if [[ $("$glob_bin" -i 'NESTED/*.TXT') != 'nested/one.txt' ]]; then
 	printf 'FAIL case-insensitive literal directory prefix\n' >&2
 	exit 1
@@ -55,8 +71,14 @@ fi
 # cause a one-component glob to enumerate them. No timing threshold or product
 # counter can conceal unnecessary traversal. strace is a declared check input.
 trace_check() {
-	local pattern=$1 allowed=$2 enumerated scans
-	strace -f -qq -yy -e trace=getdents64 -o "$scratch/trace" "$glob_bin" "$pattern" >"$scratch/output"
+	local pattern=$1 allowed=$2 enumerated scans trace_status
+	shift 2
+	if strace -f -qq -yy -e trace=getdents64 -o "$scratch/trace" "$glob_bin" "$@" "$pattern" >"$scratch/output" 2>"$scratch/error"; then trace_status=0; else trace_status=$?; fi
+	if [[ $trace_status -ne ${TRACE_EXPECTED_STATUS:-0} ]]; then
+		printf 'FAIL traversal exit status for %s: %s\n' "$pattern" "$trace_status" >&2
+		cat "$scratch/error" >&2
+		exit 1
+	fi
 	enumerated=$(sed -n 's/.*getdents64([0-9]*<\([^>]*\)>.*/\1/p' "$scratch/trace" | sort -u)
 	if [[ "$enumerated" != "$allowed" ]]; then
 		printf 'FAIL traversal work for %s\nEnumerated:\n%s\nExpected:\n%s\n' "$pattern" "$enumerated" "$allowed" >&2
@@ -77,4 +99,15 @@ trace_check "$scratch/work/nested/*.txt" "$scratch/work/nested"
 trace_check 'glob:nested/*.txt' "$scratch/work/nested"
 trace_check '@(mecha*|absent*)' "$scratch/work"
 trace_check '*/*.txt' "$scratch/work"$'\n'"$scratch/work/mecha-one"$'\n'"$scratch/work/nested"$'\n'"$scratch/work/other"
+trace_check '*/one.txt' "$scratch/work"
+trace_check '*/deeper/leaf' "$scratch/work"
+trace_check '*/.named/leaf' "$scratch/work"
+trace_check '[nm]*/one.txt' "$scratch/work"
+trace_check 'n*/*.txt' "$scratch/work"$'\n'"$scratch/work/nested"
+TRACE_EXPECTED_STATUS=1 trace_check '*/absent' "$scratch/work"
+TRACE_EXPECTED_STATUS=1 trace_check '*/one.txt/leaf' "$scratch/work"
+trace_check '*/deep/*.asset' "$scratch/work"$'\n'"$scratch/work/mecha-one/deep"$'\n'"$scratch/work/other/deep"
+trace_check '*/ONE.TXT' "$scratch/work"$'\n'"$scratch/work/mecha-one"$'\n'"$scratch/work/nested"$'\n'"$scratch/work/other" -i
+for i in {1..64}; do touch "nested/unrelated-$i"; done
+trace_check '*/one.txt' "$scratch/work"
 printf 'PASS bounded globs enumerate only required directories, regardless of descendant count\n'

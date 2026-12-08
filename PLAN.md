@@ -2,17 +2,7 @@
 
 See [completed history](docs/PLAN_LOG.md), [project intent](INTENT.md), and [terminology](TERMINOLOGY.md).
 
-## Transparent default exclusions
+## Argument boundaries and component traversal
 
-- [x] Prune hidden and .gitignore-excluded subtrees, preserve explicit overrides, and report unique skipped frontier entries unless --mute is specified. (done 2026-11-25 18:54 EST; commit: this commit)
-- [x] Differential-test ignore semantics against Git and enforce pruning with directory syscall traces before shipping. (done 2026-11-25 18:54 EST; commit: this commit)
-
-## Bounded directory traversal
-
-- [x] Reproduce the slow single-component glob, bound traversal to the pattern's possible depth/root, and enforce the work bound with independent directory syscall traces. (context: docs/traversal-performance.md; done 2026-11-19 11:10 EST; commit: this commit)
-
-## Standalone native executable
-
-- [x] Port the characterized CLI adapter into the Zig executable and retire the Bash wrapper, sidecar engine, `GLOB_ENGINE`, and ambient Bash-option inheritance. (done 2026-11-19 10:33 EST; commit: this commit)
-- [x] Publish the native host executable through `./build`, prove Linux static linkage and no runtime PATH/Nix dependency, then pass the complete package suite. (done 2026-11-19 10:33 EST; commit: this commit)
-- [x] Add the general build-product runtime-independence contract and gates to `writing-nix`, with language skills routing to that authority where relevant. (done 2026-11-19 10:39 EST; commit f931d2b)
+- [x] Preserve child command flags; parse only leading glob options and reject misplaced direct-mode flags with a correction hint. (owner: glob, context: docs/plan_context/options-and-components.md, id: 01a256f2a3a07313bfc650831909791f, done: 2026-12-08T13:47:41.210233598-05:00)
+- [x] Look up literal components after wildcards without listing their parents; enforce result parity and directory work bounds. (owner: glob, context: docs/plan_context/options-and-components.md, id: 01a256f2a3c47bf9aa11f8886fead205, done: 2026-12-08T13:47:41.282354906-05:00)

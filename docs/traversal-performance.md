@@ -49,3 +49,25 @@ including recursive regex and extglob cases, so skipping required work fails.
 This deterministic work bound is the acceptance gate; CI does not accept or
 reject machines based on the local millisecond timing. The syscall gate is
 Linux-specific; the result checks also run on macOS.
+
+## Literal components after a wildcard
+
+Depth alone is insufficient: `*/leaf` previously enumerated every first-level
+directory just to look for one fixed name. Bounded, unambiguous pathname
+patterns now enumerate wildcard components and probe literal components with
+one metadata lookup per surviving parent. Globlike matches wildcard components
+to prune unmatched parents, and its full pattern still decides every result.
+Hidden and gitignored directories are filtered before descent. Symlink descent
+retains the existing walk policy.
+
+For a fixed pattern, filesystem work is proportional to the entries in
+required wildcard directories plus literal probes. Increasing unrelated
+descendants of a probed parent does not increase that work. The kernel gate
+requires `*/one.txt`, `*/deeper/leaf`, and `*/.named/leaf` to read only the
+fixture root. It also covers missing literals, intermediate nondirectories,
+wildcards after literals, unmatched parent prefixes, case folding and growth
+of unrelated contents. Result checks compare the ordinary component cases
+against Bash. Case-insensitive literal components still enumerate; ambiguous
+separators, regex, globstar and complex groups retain conservative traversal.
+These checks establish the stated directory-work bounds, not a timing claim
+against a different search tool or an asymptotic proof for arbitrary patterns.
