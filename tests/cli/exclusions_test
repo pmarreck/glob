@@ -28,7 +28,7 @@ if ! grep -q -- '--hidden' "$scratch/err" || ! grep -q -- '--gitignored' "$scrat
 	failures=$((failures + 1))
 fi
 plain_summary=$(cat "$scratch/err")
-if [[ $(wc -l < "$scratch/err") != 1 || $(grep -o -- '--mute' "$scratch/err" | wc -l) != 1 || "$plain_summary" == *$'\033'* ]]; then
+if [[ $(wc -l < "$scratch/err") -ne 1 || $(grep -o -- '--mute' "$scratch/err" | wc -l) -ne 1 || "$plain_summary" == *$'\033'* ]]; then
 	printf 'FAIL redirected exclusions must be one plain summary with one mute hint\n' >&2
 	failures=$((failures + 1))
 fi
