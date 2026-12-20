@@ -18,6 +18,8 @@ Drop `--mute` to see the exclusion summary on stderr. To pass each photo as
 one argument, run `glob printf '<%s>\n' '**/*.{jpg,png}'`. Quote patterns so
 your shell leaves them for `glob`.
 
+[Try the pattern on a sample photo tree](https://pmarreck.github.io/glob/README.html).
+
 A shallow pattern reads only one directory. In a [Linux amd64 measurement](docs/traversal-performance.md),
 `mecha*` returned eight paths in 2.5 ms on one core, down from 11.6 seconds
 when the CLI walked every subdirectory. Recursive patterns still descend.
