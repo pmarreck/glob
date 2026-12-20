@@ -9,8 +9,9 @@ const json = data => JSON.stringify(data).replaceAll('<', '\\u003c')
 const escape = s => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;')
 const html = input => execFileSync('pandoc', ['-f','gfm','-t','html5','--wrap=none'], {input,encoding:'utf8'})
 const md = read('README.md')
-const opening = md.slice(0, md.indexOf('## Install'))
-const example = opening.split('```console\n')[1].split('\n```')[0]
+// Keep every introductory section. Replace the first console block with
+// the interactive example, omitting only the badge and the link to this page.
+const [, lead, example, after, rest] = md.match(/^(## .*?)\n```console\n(.*?)\n```\n\n(.*?)\n\n(.*)/ms)
 const [command, ...matches] = example.split('\n')
 const start = command.match(/^\$ glob --mute '([^']+)'$/)[1]
 const base = 'https://pmarreck.github.io/glob/'
@@ -38,7 +39,7 @@ self.onmessage = ({data: {kernel, files, pattern, mask}}) => {
   catch (error) { self.postMessage({ error: error.message }) }
 }
 `
-const guide = md.slice(md.indexOf('A shallow pattern'))
+const guide = rest.split('\n').filter(line => !line.includes(']('+base+'README.html)')).join('\n')
   .replaceAll('](docs/', '](https://github.com/pmarreck/glob/blob/yolo/docs/')
   .replaceAll('](LICENSE)', '](https://github.com/pmarreck/glob/blob/yolo/LICENSE)')
 const pieces = {
@@ -46,9 +47,9 @@ const pieces = {
   DESCRIPTION:'Edit a glob pattern and see exactly which paths match in a sample photo collection. Try recursive patterns, braces and hidden files.',
   ALT:'A recursive wildcard selects photos at the root and in a subdirectory.',
   META:json({schema:1,kind:'guide',title:'glob',language:'en',sources:['README.md','web/tree.json']}),
-  STYLE:read('web/style.css'), LEAD:html(opening.split('\n\n')[2]),
+  STYLE:read('web/style.css'), LEAD:html(lead),
   CONSOLE:example.replaceAll('&','&amp;').replaceAll('<','&lt;'),
-  AFTER:html(opening.split('\n```\n\n')[1].split('\n\n')[0]), GUIDE:html(guide),
+  AFTER:html(after), GUIDE:html(guide),
   START:escape(start), PRESETS:presets, TREE:tree, COUNT:matches.length, IGNORE:escape(files['.gitignore'].trim()),
   LICENSE:escape(['LICENSE',wasm+'/licenses/globlike.txt',wasm+'/licenses/PCRE2.txt',assets+'/zig.txt',
     'web/Ghostty-LICENSE', assets+'/package/LICENSE'].map(read).join('\n')),

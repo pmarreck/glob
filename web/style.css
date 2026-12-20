@@ -15,7 +15,8 @@ header,footer{font-size:14px}
 .logo span{font:36px/1 system-ui}
 h1{font-size:clamp(36px,6.1vw,78px);letter-spacing:-.065em;line-height:1.04;margin:.55em 0 .24em}
 h1 code{font-size:1.05em;vertical-align:-.09em}
-.intro{max-width:850px;font-size:clamp(16px,1.5vw,19px)}
+.intro{max-width:920px;font-size:17px}
+.intro h2{font-size:21px;margin-top:18px}
 p{margin:10px 0}
 #demo{display:grid;grid-template-columns:1.35fr 1fr;margin:28px 0 18px;border-radius:18px;overflow:hidden;box-shadow:0 6px 28px #1935490e;border:1px solid #ced7d4}
 .console,.tree{padding:clamp(18px,2.4vw,32px);min-width:0;font-size:14px}

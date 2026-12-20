@@ -12,6 +12,12 @@ assert.equal(example, "$ glob --mute '**/*.{jpg,png}'\ncover.jpg\nphotos/film/02
 const page = process.argv[2]
 assert.ok(existsSync(page), 'Missing interactive README')
 const html = read(page)
+const headings = ['Why make globbing explicit?', 'The early Unix name', 'Try it']
+assert.deepEqual([...md.matchAll(/^## (.+)$/gm)].slice(0,headings.length).map(m => m[1]), headings)
+const intro = html.slice(html.indexOf('<main'), html.indexOf('<section id="demo"'))
+assert.deepEqual([...intro.matchAll(/<h2[^>]*>([^<]+)<\/h2>/g)].map(m => m[1]), headings)
+assert.equal(intro.match(/www\.tuhs\.org/g)?.length, 4, 'Preserve the Unix sources before the example')
+assert.ok(html.includes('href="https://github.com/pmarreck/globlike#matching"'), 'Link to the Zig API example')
 assert.equal(html.split('id="frontmatter"').length, 2)
 assert.equal(JSON.parse(html.match(/id="frontmatter">([^<]+)</)[1]).schema, 1)
 assert.ok(html.includes(example))

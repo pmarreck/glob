@@ -2,10 +2,28 @@
 
 [![Mechatron Prime CI](https://img.shields.io/endpoint?url=https%3A%2F%2Fthelio-nixos.tail66c90.ts.net%2Fbadges%2Fglob.json&style=for-the-badge)](https://thelio-nixos.tail66c90.ts.net/mechatron-prime/)
 
-Preview exactly which files a wildcard selects, then pass the same paths to a
-command as separate arguments. `glob` sorts the results, skips hidden and
-gitignored paths by default, and tells you what it skipped. In this photo
-tree, `**/` reaches every depth and `{jpg,png}` selects two extensions.
+## Why make globbing explicit?
+
+I think it was a mistake to make shells expand wildcards by default.
+Type `echo *.jpg` in a directory full of JPEGs and `echo` never sees the
+pattern. The shell has already replaced it with filenames. I use `set -f`
+to turn that off and `glob` to say exactly when I want expansion.
+
+## The early Unix name
+
+In 1971, the [First Edition Unix shell](https://www.tuhs.org/cgi-bin/utree.pl?file=V1%2Fman%2Fman1%2Fsh.1)
+automatically called `/etc/glob` when it saw `*` or `?`.
+[The 1972 manual](https://www.tuhs.org/cgi-bin/utree.pl?file=V10%2Fdist%2Fman%2Fv3%2Fman7%2Fglob.7)
+describes how that program expanded the arguments and ran the command.
+[V6 still called it](https://www.tuhs.org/cgi-bin/utree.pl?file=V6%2Fusr%2Fsource%2Fs2%2Fsh.c).
+By [V7](https://www.tuhs.org/cgi-bin/utree.pl?file=V7M%2Fdoc%2Fbeginners%2Fu2), the shell handled expansion itself.
+This tool borrows the old name and puts you in charge of calling it.
+
+## Try it
+
+In this photo tree, `**/` reaches every depth and `{jpg,png}` selects
+two extensions. `glob` sorts the paths and skips hidden and gitignored files
+by default.
 
 ```console
 $ glob --mute '**/*.{jpg,png}'
@@ -23,6 +41,14 @@ your shell leaves them for `glob`.
 A shallow pattern reads only one directory. In a [Linux amd64 measurement](docs/traversal-performance.md),
 `mecha*` returned eight paths in 2.5 ms on one core, down from 11.6 seconds
 when the CLI walked every subdirectory. Recursive patterns still descend.
+
+## Use the matcher in your app
+
+Both this CLI and the browser demo use [**globlike**](https://github.com/pmarreck/globlike),
+a Zig library for matching patterns against path strings. [See the Zig example](https://github.com/pmarreck/globlike#matching)
+to compile a pattern once with `globlike.compile` and call `pattern.matches` for
+each path. Your application supplies the paths. The `glob` CLI handles
+directory traversal, brace expansion and running commands.
 
 ## Install
 
@@ -81,8 +107,7 @@ Options:
 
 Patterns support `*`, `?`, bracket expressions, `**`, `%r{...}` inline regex
 excerpts, quoted brace expansion, and extended globs such as
-`@(*.jpg|*.png)`. The matching syntax comes from [`globlike`](https://github.com/pmarreck/globlike). Brace expansion
-remains a CLI adapter concern. Non-matching patterns are omitted. Direct mode
+`@(*.jpg|*.png)`. Non-matching patterns are omitted. Direct mode
 exits 1 if nothing matches. Command mode preserves the caller's argument order
 while sorting each pattern's matches with `LC_ALL=C`.
 
@@ -118,39 +143,6 @@ whitespace or shell punctuation makes newline-separated output inconvenient.
 
 [`cols`](https://github.com/pmarreck/cols) is Peter's companion command for
 explicitly selecting fields from line-oriented output.
-
-## Why make globbing explicit?
-
-Peter's design opinion is that implicit, default shell glob expansion was a
-mistake. The shell rewrites unquoted metacharacters before the command sees its
-arguments, which makes quoting and non-match behavior easy to overlook. With
-automatic expansion disabled (`set -f`), quoted patterns remain data until a
-visible `glob` command expands them. That makes the expansion site, output
-format, case handling, hidden-file policy, and failure behavior reviewable.
-
-This is a design argument, not a claim that early Unix users normally invoked
-`glob` themselves.
-
-## The early Unix name
-
-First Edition Unix already used a separate `/etc/glob` program. The V1
-[`sh(1)` manual](https://www.tuhs.org/cgi-bin/utree.pl?file=V1%2Fman%2Fman1%2Fsh.1)
-says the shell invoked the glob routine when an argument contained `*` or `?`,
-and lists `/etc/glob` under FILES. Pathname expansion was therefore
-shell-triggered and implicit/default in V1 even though the implementation lived
-in another executable.
-
-The June 15, 1972
-[`glob` manual](https://www.tuhs.org/cgi-bin/utree.pl?file=V10%2Fdist%2Fman%2Fv3%2Fman7%2Fglob.7)
-describes `/etc/glob` receiving the metacharacter-bearing argument list,
-expanding it, and calling the requested command. The
-[`V6 shell source`](https://www.tuhs.org/cgi-bin/utree.pl?file=V6%2Fusr%2Fsource%2Fs2%2Fsh.c)
-still visibly executes `/etc/glob`. By V7, the
-[`Unix beginner's tutorial`](https://www.tuhs.org/cgi-bin/utree.pl?file=V7M%2Fdoc%2Fbeginners%2Fu2)
-describes the shell itself translating `*` into a filename list.
-
-This project reuses the old program name and the separate-executable shape. Its
-explicit invocation model is Peter's present-day preference.
 
 ## Development
 
