@@ -2,72 +2,44 @@
 
 [![Mechatron Prime CI](https://img.shields.io/endpoint?url=https%3A%2F%2Fthelio-nixos.tail66c90.ts.net%2Fbadges%2Fglob.json&style=for-the-badge)](https://thelio-nixos.tail66c90.ts.net/mechatron-prime/)
 
-`glob` makes shell pathname expansion an explicit operation. Give it quoted
-patterns to print deterministic matches, or put a command first to expand
-patterns into that command's argument list. Its sole matching engine is
-[`globlike`](https://github.com/pmarreck/globlike); this project supplies the
-filesystem traversal, command execution, and output-format adapters around it
-in one native executable.
+Preview exactly which files a wildcard selects, then pass the same paths to a
+command as separate arguments. `glob` sorts the results, skips hidden and
+gitignored paths by default, and tells you what it skipped. In this photo
+tree, `**/` reaches every depth and `{jpg,png}` selects two extensions.
 
 ```console
-$ set -f
-$ glob '*.{jpg,png}'
+$ glob --mute '**/*.{jpg,png}'
 cover.jpg
-diagram.png
-
-$ glob printf '<%s>\n' 'drafts/**/*.md'
-<drafts/notes/one.md>
-<drafts/notes/two.md>
+photos/film/02.jpg
+photos/lake.png
 ```
 
-## Why make globbing explicit?
+Drop `--mute` to see the exclusion summary on stderr. To pass each photo as
+one argument, run `glob printf '<%s>\n' '**/*.{jpg,png}'`. Quote patterns so
+your shell leaves them for `glob`.
 
-Peter's design opinion is that implicit, default shell glob expansion was a
-mistake. The shell rewrites unquoted metacharacters before the command sees its
-arguments, which makes quoting and non-match behavior easy to overlook. With
-automatic expansion disabled (`set -f`), quoted patterns remain data until a
-visible `glob` command expands them. That makes the expansion site, output
-format, case handling, hidden-file policy, and failure behavior reviewable.
-
-This is a design argument, not a claim that early Unix users normally invoked
-`glob` themselves.
-
-## The early Unix name
-
-First Edition Unix already used a separate `/etc/glob` program. The V1
-[`sh(1)` manual](https://www.tuhs.org/cgi-bin/utree.pl?file=V1%2Fman%2Fman1%2Fsh.1)
-says the shell invoked the glob routine when an argument contained `*` or `?`,
-and lists `/etc/glob` under FILES. Pathname expansion was therefore
-shell-triggered and implicit/default in V1 even though the implementation lived
-in another executable.
-
-The June 15, 1972
-[`glob` manual](https://www.tuhs.org/cgi-bin/utree.pl?file=V10%2Fdist%2Fman%2Fv3%2Fman7%2Fglob.7)
-describes `/etc/glob` receiving the metacharacter-bearing argument list,
-expanding it, and calling the requested command. The
-[`V6 shell source`](https://www.tuhs.org/cgi-bin/utree.pl?file=V6%2Fusr%2Fsource%2Fs2%2Fsh.c)
-still visibly executes `/etc/glob`. By V7, the
-[`Unix beginner's tutorial`](https://www.tuhs.org/cgi-bin/utree.pl?file=V7M%2Fdoc%2Fbeginners%2Fu2)
-describes the shell itself translating `*` into a filename list.
-
-This project reuses the old program name and the separate-executable shape. Its
-explicit invocation model is Peter's present-day preference.
+A shallow pattern reads only one directory. In a [Linux amd64 measurement](docs/traversal-performance.md),
+`mecha*` returned eight paths in 2.5 ms on one core, down from 11.6 seconds
+when the CLI walked every subdirectory. Recursive patterns still descend.
 
 ## Install
 
 Run without installing:
 
 ```console
-nix run github:pmarreck/glob -- '*.jpg'
+nix run 'git+https://github.com/pmarreck/glob?ref=yolo' -- '*.jpg'
 ```
 
 Install into a Nix profile:
 
 ```console
-nix profile install github:pmarreck/glob
+nix profile install 'git+https://github.com/pmarreck/glob?ref=yolo'
 ```
 
-For development, `nix develop` supplies Bash, Zig, LuaJIT, and ShellCheck. Nix
+Use the Git URL above for a build revision. Archive sources without a commit
+count report `unavailable` for `--version`.
+
+For development, `nix develop` supplies Bash, Zig, LuaJIT, Node.js, and ShellCheck. Nix
 is the reproducible build environment, not a runtime dependency: the Linux
 package is a static native executable with `globlike` and PCRE2 linked into it.
 It needs no Bash wrapper, sidecar engine, Nix installation, or `/nix/store`
@@ -91,7 +63,8 @@ not `glob '*.md' -n`. To name an option-like file, use `glob -- -n` or
 Options:
 
 - `-i`, `--ignore-case`: case-insensitive matching.
-- `--dotglob`, `--dotfiles`, `--all`: include hidden files.
+- `--dotglob`, `--dotfiles`: include hidden files.
+- `--all`: include both hidden and gitignored paths.
 - `--hidden`: alias for `--dotglob` and `--dotfiles`.
 - `--gitignore`, `--gitignored`: include paths excluded by `.gitignore` files.
 - `--mute`: silence exclusion summaries; errors and child stderr remain visible.
@@ -106,7 +79,7 @@ Options:
 
 Patterns support `*`, `?`, bracket expressions, `**`, `%r{...}` inline regex
 excerpts, quoted brace expansion, and extended globs such as
-`@(*.jpg|*.png)`. The matching syntax comes from `globlike`; brace expansion
+`@(*.jpg|*.png)`. The matching syntax comes from [`globlike`](https://github.com/pmarreck/globlike). Brace expansion
 remains a CLI adapter concern. Non-matching patterns are omitted. Direct mode
 exits 1 if nothing matches. Command mode preserves the caller's argument order
 while sorting each pattern's matches with `LC_ALL=C`.
@@ -144,6 +117,39 @@ whitespace or shell punctuation makes newline-separated output inconvenient.
 [`cols`](https://github.com/pmarreck/cols) is Peter's companion command for
 explicitly selecting fields from line-oriented output.
 
+## Why make globbing explicit?
+
+Peter's design opinion is that implicit, default shell glob expansion was a
+mistake. The shell rewrites unquoted metacharacters before the command sees its
+arguments, which makes quoting and non-match behavior easy to overlook. With
+automatic expansion disabled (`set -f`), quoted patterns remain data until a
+visible `glob` command expands them. That makes the expansion site, output
+format, case handling, hidden-file policy, and failure behavior reviewable.
+
+This is a design argument, not a claim that early Unix users normally invoked
+`glob` themselves.
+
+## The early Unix name
+
+First Edition Unix already used a separate `/etc/glob` program. The V1
+[`sh(1)` manual](https://www.tuhs.org/cgi-bin/utree.pl?file=V1%2Fman%2Fman1%2Fsh.1)
+says the shell invoked the glob routine when an argument contained `*` or `?`,
+and lists `/etc/glob` under FILES. Pathname expansion was therefore
+shell-triggered and implicit/default in V1 even though the implementation lived
+in another executable.
+
+The June 15, 1972
+[`glob` manual](https://www.tuhs.org/cgi-bin/utree.pl?file=V10%2Fdist%2Fman%2Fv3%2Fman7%2Fglob.7)
+describes `/etc/glob` receiving the metacharacter-bearing argument list,
+expanding it, and calling the requested command. The
+[`V6 shell source`](https://www.tuhs.org/cgi-bin/utree.pl?file=V6%2Fusr%2Fsource%2Fs2%2Fsh.c)
+still visibly executes `/etc/glob`. By V7, the
+[`Unix beginner's tutorial`](https://www.tuhs.org/cgi-bin/utree.pl?file=V7M%2Fdoc%2Fbeginners%2Fu2)
+describes the shell itself translating `*` into a filename list.
+
+This project reuses the old program name and the separate-executable shape. Its
+explicit invocation model is Peter's present-day preference.
+
 ## Development
 
 ```console
@@ -151,6 +157,12 @@ explicitly selecting fields from line-oriented output.
 ./build         # Nix package and publish the native host command
 ./build --test  # every Nix flake check
 ```
+
+Build the self-contained browser guide with `nix build .#pages -o .nix-out/pages`.
+Open `.nix-out/pages/README.html` in a browser or run `node tests/pages/browser.mjs`
+with Chromium installed. The page uses the same matcher and brace expansion
+as the native command. It accepts a pattern over a fixed photo tree and cannot
+run commands. `./test` compares the embedded WebAssembly with native results.
 
 The standalone suite was ported before the implementation. It runs the exact
 packaged executable, checks Linux static linkage and absence of Nix-store

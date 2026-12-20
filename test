@@ -35,6 +35,15 @@ run_suite "$repo_root/tests/cli/exclusions_test"
 run_suite "$repo_root/tests/compat/dotfiles_glob_test"
 run_suite "$repo_root/tests/compat/dotfiles_no_compgen_test"
 
+# The browser engine and transcript must match this exact CLI. The flake
+# check supplies the same inputs without recursive Nix calls in its sandbox.
+if [[ -z ${GLOB_PAGES:-} ]]; then
+	GLOB_PAGES=$(nix build "$repo_root#pages" --no-link --print-out-paths) || exit 1
+fi
+if ! (cd "$repo_root" && node tests/pages/check.mjs "$GLOB_PAGES/README.html"); then
+	failures=$((failures + 1))
+fi
+
 if (( failures == 0 )); then
 	printf 'All test suites passed.\n'
 else

@@ -18,10 +18,14 @@
 				let
 					pkgs = nixpkgs.legacyPackages.${system};
 					zig = zig-overlay.packages.${system}."0.16.0";
+					zigSource = pkgs.lib.fileset.toSource {
+						root = ./.;
+						fileset = pkgs.lib.fileset.unions [ ./build.zig ./build.zig.zon ./src ];
+					};
 					zigDeps = pkgs.stdenv.mkDerivation {
 						pname = "glob-zig-deps";
 						version = "0.3.0";
-						src = self;
+						src = zigSource;
 						nativeBuildInputs = [ zig pkgs.git pkgs.cacert ];
 						outputHashMode = "recursive";
 						outputHashAlgo = "sha256";
@@ -39,10 +43,18 @@
 							cp -R "$ZIG_GLOBAL_CACHE_DIR/p" "$out/p"
 						'';
 					};
+					wasm = import ./web/wasm.nix { inherit pkgs zig zigDeps zigSource; };
+					pages = import ./web/pages.nix {
+						inherit pkgs zig wasm;
+						source = pkgs.lib.fileset.toSource {
+							root = ./.;
+							fileset = pkgs.lib.fileset.unions [ ./README.md ./LICENSE ./web ];
+						};
+					};
 					package = pkgs.stdenv.mkDerivation {
 						pname = "glob";
 						version = "0.3.0";
-						src = self;
+						src = zigSource;
 						strictDeps = true;
 						nativeBuildInputs = [ zig ];
 						dontConfigure = true;
@@ -72,7 +84,8 @@
 						version = "0.3.0";
 						src = self;
 						strictDeps = true;
-						nativeBuildInputs = testTools;
+						nativeBuildInputs = testTools ++ [ pkgs.nodejs ];
+						GLOB_PAGES = pages;
 						dontBuild = true;
 						doCheck = true;
 						GLOB_BIN = "${package}/bin/glob";
@@ -88,11 +101,13 @@
 							printf 'tests passed\n' > "$out/result"
 						'';
 					};
-				in { inherit package test; };
+				in { inherit package test wasm pages; };
 		in {
 			packages = forAllSystems (system: let built = products system; in {
 				default = built.package;
 				glob = built.package;
+				wasm = built.wasm;
+				pages = built.pages;
 			});
 			apps = forAllSystems (system: {
 				default = { type = "app"; program = "${self.packages.${system}.default}/bin/glob"; meta.description = "Explicit pathname expansion backed by globlike"; };
@@ -101,7 +116,7 @@
 			checks = forAllSystems (system: let built = products system; in { build = built.package; test = built.test; });
 			devShells = forAllSystems (system: let pkgs = nixpkgs.legacyPackages.${system}; in {
 				default = pkgs.mkShell {
-					packages = [ pkgs.bashInteractive pkgs.luajit pkgs.shellcheck pkgs.git zig-overlay.packages.${system}."0.16.0" ]
+					packages = [ pkgs.bashInteractive pkgs.nodejs pkgs.luajit pkgs.shellcheck pkgs.git zig-overlay.packages.${system}."0.16.0" ]
 						++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.binutils pkgs.strace pkgs.util-linux ];
 				};
 			});
