@@ -39,7 +39,8 @@ header,footer{font-size:14px}
 .logo span{font:36px/1 system-ui}
 h1{font-size:clamp(36px,6.1vw,78px);letter-spacing:-.065em;line-height:1.04;margin:.55em 0 .24em}
 h1 code{font-size:1.05em;vertical-align:-.09em}
-.intro{max-width:850px;font-size:clamp(16px,1.5vw,19px)}
+.intro{max-width:920px;font-size:17px}
+.intro h2{font-size:21px;margin-top:18px}
 p{margin:10px 0}
 #demo{display:grid;grid-template-columns:1.35fr 1fr;margin:28px 0 18px;border-radius:18px;overflow:hidden;box-shadow:0 6px 28px #1935490e;border:1px solid #ced7d4}
 .console,.tree{padding:clamp(18px,2.4vw,32px);min-width:0;font-size:14px}
@@ -95,7 +96,12 @@ article li{margin:7px 0}
 </header>
 <main id="top">
   <h1>See what <code>*</code> selects.</h1>
-  <div class="intro"><p>Preview exactly which files a wildcard selects, then pass the same paths to a command as separate arguments. <code>glob</code> sorts the results, skips hidden and gitignored paths by default, and tells you what it skipped. In this photo tree, <code>**/</code> reaches every depth and <code>{jpg,png}</code> selects two extensions.</p>
+  <div class="intro"><h2 id="why-make-globbing-explicit">Why make globbing explicit?</h2>
+<p>I think it was a mistake to make shells expand wildcards by default. Type <code>echo *.jpg</code> in a directory full of JPEGs and <code>echo</code> never sees the pattern. The shell has already replaced it with filenames. I use <code>set -f</code> to turn that off and <code>glob</code> to say exactly when I want expansion.</p>
+<h2 id="the-early-unix-name">The early Unix name</h2>
+<p>In 1971, the <a href="https://www.tuhs.org/cgi-bin/utree.pl?file=V1%2Fman%2Fman1%2Fsh.1">First Edition Unix shell</a> automatically called <code>/etc/glob</code> when it saw <code>*</code> or <code>?</code>. <a href="https://www.tuhs.org/cgi-bin/utree.pl?file=V10%2Fdist%2Fman%2Fv3%2Fman7%2Fglob.7">The 1972 manual</a> describes how that program expanded the arguments and ran the command. <a href="https://www.tuhs.org/cgi-bin/utree.pl?file=V6%2Fusr%2Fsource%2Fs2%2Fsh.c">V6 still called it</a>. By <a href="https://www.tuhs.org/cgi-bin/utree.pl?file=V7M%2Fdoc%2Fbeginners%2Fu2">V7</a>, the shell handled expansion itself. This tool borrows the old name and puts you in charge of calling it.</p>
+<h2 id="try-it">Try it</h2>
+<p>In this photo tree, <code>**/</code> reaches every depth and <code>{jpg,png}</code> selects two extensions. <code>glob</code> sorts the paths and skips hidden and gitignored files by default.</p>
 </div>
   <section id="demo" aria-label="Interactive example">
     <div class="console">
@@ -146,6 +152,8 @@ photos/lake.png</pre>
     <p>The demo matches relative paths in a fixed tree and models its one ignored directory. Literal input searches the tree, while the CLI can pass literal arguments through or run a command. It accepts up to 96 printable ASCII characters and 32 alternatives. Editing or resetting cancels previous work.</p>
   </details>
   <article><p>A shallow pattern reads only one directory. In a <a href="https://github.com/pmarreck/glob/blob/yolo/docs/traversal-performance.md">Linux amd64 measurement</a>, <code>mecha*</code> returned eight paths in 2.5 ms on one core, down from 11.6 seconds when the CLI walked every subdirectory. Recursive patterns still descend.</p>
+<h2 id="use-the-matcher-in-your-app">Use the matcher in your app</h2>
+<p>Both this CLI and the browser demo use <a href="https://github.com/pmarreck/globlike"><strong>globlike</strong></a>, a Zig library for matching patterns against path strings. <a href="https://github.com/pmarreck/globlike#matching">See the Zig example</a> to compile a pattern once with <code>globlike.compile</code> and call <code>pattern.matches</code> for each path. Your application supplies the paths. The <code>glob</code> CLI handles directory traversal, brace expansion and running commands.</p>
 <h2 id="install">Install</h2>
 <p>Run without installing:</p>
 <pre class="console"><code>nix run &#39;git+https://github.com/pmarreck/glob?ref=yolo&#39; -- &#39;*.jpg&#39;</code></pre>
@@ -174,20 +182,13 @@ glob [OPTIONS] COMMAND [ARG...]</code></pre>
 <li><code>--version</code>: print the compiled <code>REV</code> build revision (<code>rN-abcdef</code>).</li>
 <li><code>--about</code>: show version and immutable compiled platform/ABI identity.</li>
 </ul>
-<p>Patterns support <code>*</code>, <code>?</code>, bracket expressions, <code>**</code>, <code>%r{...}</code> inline regex excerpts, quoted brace expansion, and extended globs such as <code>@(*.jpg|*.png)</code>. The matching syntax comes from <a href="https://github.com/pmarreck/globlike"><code>globlike</code></a>. Brace expansion remains a CLI adapter concern. Non-matching patterns are omitted. Direct mode exits 1 if nothing matches. Command mode preserves the caller's argument order while sorting each pattern's matches with <code>LC_ALL=C</code>.</p>
+<p>Patterns support <code>*</code>, <code>?</code>, bracket expressions, <code>**</code>, <code>%r{...}</code> inline regex excerpts, quoted brace expansion, and extended globs such as <code>@(*.jpg|*.png)</code>. Non-matching patterns are omitted. Direct mode exits 1 if nothing matches. Command mode preserves the caller's argument order while sorting each pattern's matches with <code>LC_ALL=C</code>.</p>
 <p>Hidden paths and <code>.gitignore</code> exclusions are respected by default. Directories excluded by either policy are pruned before reading their contents. A pattern that explicitly names a hidden component can still access it.</p>
 <p>Use <code>--hidden</code> (also <code>--dotglob</code> or <code>--dotfiles</code>) for hidden paths, <code>--gitignore</code> or <code>--gitignored</code> for gitignored paths, and <code>--all</code> for both. These switches are independent. Private option state in a parent Bash process does not cross the native executable boundary.</p>
 <p>After results or child-command execution, one <code>glob: </code> summary on stderr reports unique excluded matching entries and pruned directory frontiers, with the override needed to include them. A pruned directory counts once: descendants are not scanned merely to count missing matches. <code>--mute</code> suppresses this summary without changing results or silencing errors. The note is dim and italic when stderr is a terminal, and plain when redirected or piped. <code>NO_COLOR</code> and <code>TERM=dumb</code> also disable styling. All exclusion reasons share one mute hint. Child stderr is passed through unchanged; every line generated by glob itself starts with <code>glob: </code>.</p>
 <p>Ignore rules come from ancestor and nested <code>.gitignore</code> files, with nested repository boundaries, last-rule precedence, negation, directory-only and anchored patterns. Rule evaluation does not consult Git's index: like a file finder, it applies patterns even to tracked files. Rules also work outside Git repositories. Global Git configuration, <code>.git/info/exclude</code>, <code>.ignore</code>, and <code>.fdignore</code> are not read. See <a href="https://git-scm.com/docs/gitignore">Git's pattern reference</a>. Git is used only as a differential test oracle, never as a runtime dependency.</p>
 <p>Paths containing newline characters are not supported. Use <code>-0</code> when ordinary whitespace or shell punctuation makes newline-separated output inconvenient.</p>
 <p><a href="https://github.com/pmarreck/cols"><code>cols</code></a> is Peter's companion command for explicitly selecting fields from line-oriented output.</p>
-<h2 id="why-make-globbing-explicit">Why make globbing explicit?</h2>
-<p>Peter's design opinion is that implicit, default shell glob expansion was a mistake. The shell rewrites unquoted metacharacters before the command sees its arguments, which makes quoting and non-match behavior easy to overlook. With automatic expansion disabled (<code>set -f</code>), quoted patterns remain data until a visible <code>glob</code> command expands them. That makes the expansion site, output format, case handling, hidden-file policy, and failure behavior reviewable.</p>
-<p>This is a design argument, not a claim that early Unix users normally invoked <code>glob</code> themselves.</p>
-<h2 id="the-early-unix-name">The early Unix name</h2>
-<p>First Edition Unix already used a separate <code>/etc/glob</code> program. The V1 <a href="https://www.tuhs.org/cgi-bin/utree.pl?file=V1%2Fman%2Fman1%2Fsh.1"><code>sh(1)</code> manual</a> says the shell invoked the glob routine when an argument contained <code>*</code> or <code>?</code>, and lists <code>/etc/glob</code> under FILES. Pathname expansion was therefore shell-triggered and implicit/default in V1 even though the implementation lived in another executable.</p>
-<p>The June 15, 1972 <a href="https://www.tuhs.org/cgi-bin/utree.pl?file=V10%2Fdist%2Fman%2Fv3%2Fman7%2Fglob.7"><code>glob</code> manual</a> describes <code>/etc/glob</code> receiving the metacharacter-bearing argument list, expanding it, and calling the requested command. The <a href="https://www.tuhs.org/cgi-bin/utree.pl?file=V6%2Fusr%2Fsource%2Fs2%2Fsh.c"><code>V6 shell source</code></a> still visibly executes <code>/etc/glob</code>. By V7, the <a href="https://www.tuhs.org/cgi-bin/utree.pl?file=V7M%2Fdoc%2Fbeginners%2Fu2"><code>Unix beginner's tutorial</code></a> describes the shell itself translating <code>*</code> into a filename list.</p>
-<p>This project reuses the old program name and the separate-executable shape. Its explicit invocation model is Peter's present-day preference.</p>
 <h2 id="development">Development</h2>
 <pre class="console"><code>./test          # isolated CLI characterization suite
 ./build         # Nix package and publish the native host command
