@@ -50,6 +50,11 @@ to compile a pattern once with `globlike.compile` and call `pattern.matches` for
 each path. Your application supplies the paths. The `glob` CLI handles
 directory traversal, brace expansion and running commands.
 
+For C and C++ callers, globlike 0.4.0 adds a [versioned C API](https://github.com/pmarreck/globlike/blob/yolo/docs/c-api.md).
+The [C example](https://github.com/pmarreck/globlike/blob/yolo/examples/match.c)
+shows how to compile a pattern, match paths and free the handle. Link the
+static libraries with `-lgloblike -lpcre2-8` and the matching target C runtime.
+
 ## Install
 
 Run without installing:
@@ -155,8 +160,10 @@ explicitly selecting fields from line-oriented output.
 Build the self-contained browser guide with `nix build .#pages -o .nix-out/pages`.
 Open `.nix-out/pages/README.html` in a browser or run `node tests/pages/browser.mjs`
 with Chromium installed. The page uses the same matcher and brace expansion
-as the native command. It accepts a pattern over a fixed photo tree and cannot
-run commands. `./test` compares the embedded WebAssembly with native results.
+as the native command. The Elm guide accepts patterns and editable sample
+paths. It cannot run commands or read your files. `./test` runs elm-format,
+Elm tests and elm-review offline in Nix, then compares the embedded WebAssembly
+with native results.
 
 The standalone suite was ported before the implementation. It runs the exact
 packaged executable, checks Linux static linkage and absence of Nix-store

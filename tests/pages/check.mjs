@@ -18,6 +18,9 @@ const intro = html.slice(html.indexOf('<main'), html.indexOf('<section id="demo"
 assert.deepEqual([...intro.matchAll(/<h2[^>]*>([^<]+)<\/h2>/g)].map(m => m[1]), headings)
 assert.equal(intro.match(/www\.tuhs\.org/g)?.length, 4, 'Preserve the Unix sources before the example')
 assert.ok(html.includes('href="https://github.com/pmarreck/globlike#matching"'), 'Link to the Zig API example')
+assert.ok(html.includes("Elm.Main.init("), "Mount the optimized Elm application")
+assert.ok(html.includes("https://github.com/pmarreck/globlike/blob/yolo/docs/c-api.md"), "Link the C API")
+assert.equal(read(join(dirname(page), "index.html")), html, "Both public URLs must run the same guide")
 assert.equal(html.split('id="frontmatter"').length, 2)
 assert.equal(JSON.parse(html.match(/id="frontmatter">([^<]+)</)[1]).schema, 1)
 assert.ok(html.includes(example))
@@ -39,7 +42,7 @@ try {
   const binary = resolve(process.env.GLOB_BIN || 'bin/glob')
   const flags = ['--hidden', '--gitignored', '-i']
   let cases = 0
-  for (const pattern of ['*.jpg', '**/*.jpg', '**/*.{jpg,png}', '**/?.jpg', 'photos/*', '**/*.txt',
+  for (const pattern of ['*.jpg', '**/*.jpg', '**/*.{jpg,png}', '**/?.jpg', '**/0[23].???', 'photos/*', '**/*.txt',
       'photos/@(*.jpg|*.png)', 'photos/film/[01]?.jpg', '**/.*', '.drafts/*', 'missing*', '**/*.JPG', 'build/*']) {
     for (let mask = 0; mask < 8; mask++) {
       const argv = flags.filter((_, i) => mask & (1 << i))
@@ -52,6 +55,10 @@ try {
       cases++
     }
   }
+  const malformed = spawnSync(binary, ['--mute', '**/a@('], {cwd:tree, encoding:'utf8'})
+  assert.equal(malformed.status, 2)
+  assert.match(malformed.stderr, /unclosed extended glob/)
+  assert.throws(() => expand(kernel, files, '**/a@(', 0), /syntax/)
   assert.throws(() => expand(kernel, files, 'x'.repeat(97), 0), /96/)
   assert.throws(() => expand(kernel, files, '{a,b}'.repeat(16)+'*', 0), /limit/i)
   console.log('Verified', cases, 'Wasm / native comparisons and bounded input')

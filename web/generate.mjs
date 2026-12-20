@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import {execFileSync} from 'node:child_process'
 import {paths} from './expand.mjs'
 
-const [out, wasm, assets] = process.argv.slice(2)
+const [out, wasm, assets, elm] = process.argv.slice(2)
 const read = path => fs.readFileSync(path, 'utf8')
 const base64 = path => fs.readFileSync(path).toString('base64')
 const json = data => JSON.stringify(data).replaceAll('<', '\\u003c')
@@ -31,12 +31,10 @@ const tree = entries.sort((a,b) => {
   const classes = [isDir(path) ? 'folder' : 'file', matches.includes(path) ? 'hit' : '']
   return '<li data-path="'+escape(path)+'" style="--depth:'+(parts.length-1)+'" class="'+classes.join(' ')+'">'+escape(parts.at(-1))+'</li>'
 }).join('\n')
-const presets = [start,'*.jpg','**/*.jpg','photos/*','**/0?.jpg'].map(value =>
-  '<button data-pattern="'+escape(value)+'">'+escape(value)+'</button>').join('')
 const worker = read('web/expand.mjs').replaceAll('export function ', 'function ') + `
-self.onmessage = ({data: {kernel, files, pattern, mask}}) => {
-  try { self.postMessage({ matches: expand(kernel, files, pattern, mask) }) }
-  catch (error) { self.postMessage({ error: error.message }) }
+self.onmessage = ({data: {kernel, paths, ignore, pattern, mask}}) => {
+  try { self.postMessage({kind:'ok', matches: matchPaths(kernel, paths, ignore, pattern, mask)}) }
+  catch (error) { self.postMessage({kind:error.code || 'unavailable'}) }
 }
 `
 const guide = rest.split('\n').filter(line => !line.includes(']('+base+'README.html)')).join('\n')
@@ -50,12 +48,13 @@ const pieces = {
   STYLE:read('web/style.css'), LEAD:html(lead),
   CONSOLE:example.replaceAll('&','&amp;').replaceAll('<','&lt;'),
   AFTER:html(after), GUIDE:html(guide),
-  START:escape(start), PRESETS:presets, TREE:tree, COUNT:matches.length, IGNORE:escape(files['.gitignore'].trim()),
+  TREE:tree, COUNT:matches.length, IGNORE:escape(files['.gitignore'].trim()),
   LICENSE:escape(['LICENSE',wasm+'/licenses/globlike.txt',wasm+'/licenses/PCRE2.txt',assets+'/zig.txt',
-    'web/Ghostty-LICENSE', assets+'/package/LICENSE'].map(read).join('\n')),
-  WASM:base64(assets+'/engine.wasm'), FILES:json(files), WORKER:worker,
+    elm+'/licenses.txt', 'web/Ghostty-LICENSE', assets+'/package/LICENSE'].map(read).join('\n')),
+  WASM:base64(assets+'/engine.wasm'), SAMPLE:json({pattern:start, files:Object.keys(files).filter(n => n !== '.gitignore'), ignore:files['.gitignore'].trim(), example}), WORKER:worker,
   GHOSTTY:read(assets+'/package/dist/ghostty-web.umd.cjs'),
-  RUNTIME:read('web/terminal.js')+'\n'+read('web/demo.js')
+  ELM:read(elm+'/elm.min.js'),
+  RUNTIME:read('web/terminal.js')+'\n'+read('web/adapter.js')
 }
 const page = read('web/page.html').replace(/@@([A-Z]+)@@/g, (_, key) => {
   if (!pieces[key]) throw Error('Missing '+key)

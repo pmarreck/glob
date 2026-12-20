@@ -34,23 +34,8 @@
   <div class="intro">@@LEAD@@</div>
   <section id="demo" aria-label="Interactive example">
     <div class="console">
-      <div class="row"><h2>Pattern</h2><button id="reset" hidden>↺ Reset</button></div>
-      <div id="controls" hidden>
-        <label for="pattern">Type one pattern without quotes. Matches update as you edit.</label>
-        <div class="prompt"><span aria-hidden="true">❯</span>
-          <input id="pattern" type="text" maxlength="96" autocomplete="off" spellcheck="false" autocapitalize="off" value="@@START@@">
-        </div>
-        <div class="presets">@@PRESETS@@</div>
-        <div class="flags">
-          <label><input type="checkbox" value="1"> --hidden</label>
-          <label><input type="checkbox" value="2"> --gitignored</label>
-          <label><input type="checkbox" value="4"> -i</label>
-        </div>
-      </div>
-      <div class="row"><span class="tag" id="state">Example output</span><button id="copy" hidden>Copy command</button></div>
+      <h2>Pattern</h2>
       <pre id="example">@@CONSOLE@@</pre>
-      <div id="display"><div id="tty" inert hidden></div></div>
-      <pre id="accessible" class="sr"></pre>
       <p id="hint" role="status">The example uses a synthetic photo collection. Interactive matching requires JavaScript and WebAssembly.</p>
     </div>
     <div class="tree">
@@ -61,16 +46,17 @@
   </section>
   <div class="after">@@AFTER@@</div>
   <details><summary>How this demo works</summary>
-    <p>The pattern runs in a local Web Worker with the CLI’s brace expansion, dotfile rules and globlike matcher compiled to WebAssembly. Ghostty displays the command and standard output. Type in the prompt or click the terminal to edit. No shell runs and no files leave your device.</p>
-    <p>The demo matches relative paths in a fixed tree and models its one ignored directory. Literal input searches the tree, while the CLI can pass literal arguments through or run a command. It accepts up to 96 printable ASCII characters and 32 alternatives. Editing or resetting cancels previous work.</p>
+    <p>The pattern runs in a local Web Worker with the CLI’s brace expansion, dotfile rules and globlike matcher compiled to WebAssembly. Ghostty displays the command and standard output. Click it to focus the pattern field. The exit status describes the local match. No shell runs and no files leave your device.</p>
+    <p>The demo matches relative paths in an editable sample tree and models its one ignored directory. Literal input searches the tree, while the CLI can pass literal arguments through or run a command. Try up to 96 printable ASCII characters per pattern or filename, 32 alternatives and 64 entries, including directories. The demo keeps these names in memory until you reset or leave. Editing or resetting cancels previous work.</p>
   </details>
   <article>@@GUIDE@@</article>
   <details><summary>Software licenses</summary><pre>@@LICENSE@@</pre></details>
 </main>
 <footer><a href="#top">↑ Back to pattern</a><a href="https://github.com/pmarreck/glob">Source on GitHub ↗</a></footer>
 <script type="application/octet-stream" id="engine">@@WASM@@</script>
-<script type="application/json" id="files">@@FILES@@</script>
+<script type="application/json" id="sample">@@SAMPLE@@</script>
 <script type="text/plain" id="worker">@@WORKER@@</script>
 <script>@@GHOSTTY@@</script>
+<script>@@ELM@@</script>
 <script>@@RUNTIME@@</script>
 </body></html>

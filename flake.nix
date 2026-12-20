@@ -3,13 +3,14 @@
 
 	inputs = {
 		nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+		elm-nixpkgs.url = "github:NixOS/nixpkgs/2786a2a72088ecf32aea5b3ec52099e6a7cff78f";
 		zig-overlay = {
 			url = "github:mitchellh/zig-overlay/5b4b89d060609b448df810bc55f04d003089237a";
 			inputs.nixpkgs.follows = "nixpkgs";
 		};
 	};
 
-	outputs = { self, nixpkgs, zig-overlay }:
+	outputs = { self, nixpkgs, elm-nixpkgs, zig-overlay }:
 		let
 			systems = [ "x86_64-linux" "aarch64-linux" "aarch64-darwin" ];
 			buildRevision = if self ? rev && self ? revCount then "r${toString self.revCount}-${builtins.substring 0 6 self.rev}" else "unavailable";
@@ -44,8 +45,11 @@
 						'';
 					};
 					wasm = import ./web/wasm.nix { inherit pkgs zig zigDeps zigSource; };
+					elmPkgs = elm-nixpkgs.legacyPackages.${system};
+					guide = import ./web/elm { pkgs = elmPkgs; };
+					elmChecks = import ./web/elm/checks.nix { pkgs = elmPkgs; };
 					pages = import ./web/pages.nix {
-						inherit pkgs zig wasm;
+						inherit pkgs zig wasm guide;
 						source = pkgs.lib.fileset.toSource {
 							root = ./.;
 							fileset = pkgs.lib.fileset.unions [ ./README.md ./LICENSE ./web ];
@@ -86,6 +90,7 @@
 						strictDeps = true;
 						nativeBuildInputs = testTools ++ [ pkgs.nodejs ];
 						GLOB_PAGES = pages;
+						GLOB_ELM_CHECKS = elmChecks;
 						dontBuild = true;
 						doCheck = true;
 						GLOB_BIN = "${package}/bin/glob";
@@ -101,19 +106,25 @@
 							printf 'tests passed\n' > "$out/result"
 						'';
 					};
-				in { inherit package test wasm pages; };
+				in { inherit package test wasm pages guide elmChecks; };
 		in {
 			packages = forAllSystems (system: let built = products system; in {
 				default = built.package;
 				glob = built.package;
 				wasm = built.wasm;
 				pages = built.pages;
+				elm-checks = built.elmChecks;
 			});
 			apps = forAllSystems (system: {
 				default = { type = "app"; program = "${self.packages.${system}.default}/bin/glob"; meta.description = "Explicit pathname expansion backed by globlike"; };
 				glob = self.apps.${system}.default;
 			});
-			checks = forAllSystems (system: let built = products system; in { build = built.package; test = built.test; });
+			checks = forAllSystems (system: let built = products system; in {
+				build = built.package;
+				test = built.test;
+				guide = built.guide;
+				elm = built.elmChecks;
+			});
 			devShells = forAllSystems (system: let pkgs = nixpkgs.legacyPackages.${system}; in {
 				default = pkgs.mkShell {
 					packages = [ pkgs.bashInteractive pkgs.nodejs pkgs.luajit pkgs.shellcheck pkgs.git zig-overlay.packages.${system}."0.16.0" ]

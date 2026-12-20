@@ -37,6 +37,9 @@ run_suite "$repo_root/tests/compat/dotfiles_no_compgen_test"
 
 # The browser engine and transcript must match this exact CLI. The flake
 # check supplies the same inputs without recursive Nix calls in its sandbox.
+if [[ -z ${GLOB_ELM_CHECKS:-} ]]; then
+	nix build "$repo_root#elm-checks" --no-link || exit 1
+fi
 if [[ -z ${GLOB_PAGES:-} ]]; then
 	GLOB_PAGES=$(nix build "$repo_root#pages" --no-link --print-out-paths) || exit 1
 fi

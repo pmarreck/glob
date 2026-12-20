@@ -1,4 +1,4 @@
-{ pkgs, zig, wasm, source }:
+{ pkgs, zig, wasm, guide, source }:
 let
   ghostty = pkgs.fetchurl {
     url = "https://registry.npmjs.org/ghostty-web/-/ghostty-web-0.4.0.tgz";
@@ -21,5 +21,5 @@ in pkgs.runCommand "glob-pages" {
     wat2wasm - -o "$TMPDIR/engine.wasm"
   mkdir "$out"
   cd ${source}
-  node web/generate.mjs "$out" ${wasm} "$TMPDIR"
+  node web/generate.mjs "$out" ${wasm} "$TMPDIR" ${guide}
 ''

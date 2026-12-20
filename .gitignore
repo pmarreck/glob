@@ -4,3 +4,5 @@
 /.nix-out
 /bin/*/glob
 /bin/glob
+
+elm-stuff/
